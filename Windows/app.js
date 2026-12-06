@@ -1337,14 +1337,15 @@ async function record() {
     $('progress').value = 0;
   }
   $('status').textContent = '互換モードで動画を合成しています…';
-  if (quality !== qualities[1080]) {
+  const downgraded = quality !== qualities[1080];
+  if (downgraded) {
     // 互換モード(録画方式)は高い画質に追いつかないため、標準の大きさで作る
     [c.width,c.height] = $('aspect').value==='v' ? [1080,1920] : [1920,1080];
     draw = framePainter(c,globe,settings);
     $('status').textContent = '互換モード(標準画質)で動画を合成しています…';
   }
   const blob = await recordCompatible(c,draw,settings.seconds,total);
-  return {blob,caption,thumbnail};
+  return {blob,caption,thumbnail,downgraded};
 }
 async function recordCompatible(canvas,draw,seconds,total) {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('この環境は動画生成に対応していません。');
@@ -1437,7 +1438,7 @@ async function render() {
   $('progress').value = 0;
   $('progress').hidden = false;
   try {
-    const {blob,caption,thumbnail} = await record();
+    const {blob,caption,thumbnail,downgraded} = await record();
     movie = blob;
     $('imageryCaption').value = caption;
     $('captionPanel').hidden = !caption;
@@ -1445,7 +1446,7 @@ async function render() {
     $('player').src = previewURL;
     $('player').hidden = false;
     $('save').textContent = native ? 'アルバムに保存' : (movie.type.includes('mp4') ? 'MP4をダウンロード':'WebMをダウンロード');
-    $('status').textContent = '';
+    $('status').textContent = downgraded ? 'この素材では選んだ画質で作れなかったため、標準画質(互換モード)で作りました。' : '';
     const createdAt = Date.now();
     const id = crypto.randomUUID?.() ?? createdAt+'-'+Math.random();
     try {
