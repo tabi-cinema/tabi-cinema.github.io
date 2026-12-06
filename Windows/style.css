@@ -53,6 +53,8 @@ button:disabled{opacity:.42;cursor:default}
 .segmented{display:flex;gap:4px;padding:4px;border-radius:13px;background:var(--tint)}
 .segmented button{flex:1;min-height:42px;padding:6px 4px;border:0;border-radius:10px;background:transparent;color:var(--ink-soft);font-weight:600;font-size:15px}
 .segmented button[aria-checked=true]{background:var(--surface);color:#4d1d86;box-shadow:0 1px 4px #3a1a5a24}
+.segmented button:disabled{opacity:.38}
+#qualityNote{display:block;font-size:13px;line-height:1.5}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0;cursor:pointer}
 .switch small{display:block;font-size:13px;margin-top:2px}
 .switch input{appearance:none;-webkit-appearance:none;flex-shrink:0;width:50px;height:30px;margin:0;border-radius:30px;background:#ddd2e7;position:relative;cursor:pointer;transition:background .2s}

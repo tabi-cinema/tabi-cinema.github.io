@@ -28,7 +28,8 @@
 <section id="settings" hidden>
 <button type="button" class="back" data-back="order">戻る</button><h2>仕上げ</h2><p class="lead">形と文字を整えて、プレビューを作ります。</p>
 <div class="card"><h3>動画の形</h3><div class="field"><span class="field-label" id="aspectLabel">向き</span><select id="aspect" aria-labelledby="aspectLabel"><option value="v">縦 9:16</option><option value="h">横 16:9</option></select></div>
-<div class="field"><span class="field-label" id="secondsLabel">1素材の長さ</span><select id="seconds" aria-labelledby="secondsLabel"><option value="0.5">0.5秒</option><option value="1" selected>1秒</option><option value="2">2秒</option><option value="3">3秒</option></select></div></div>
+<div class="field"><span class="field-label" id="secondsLabel">1素材の長さ</span><select id="seconds" aria-labelledby="secondsLabel"><option value="0.5">0.5秒</option><option value="1" selected>1秒</option><option value="2">2秒</option><option value="3">3秒</option></select></div>
+<div class="field"><span class="field-label" id="qualityLabel">画質</span><select id="quality" aria-labelledby="qualityLabel"><option value="1080" selected>標準 1080p</option><option value="1440">高画質 2K</option><option value="2160">4K</option></select><small id="qualityNote" role="status"></small></div></div>
 <section id="videoCutsSection" class="card" hidden><h3>素材のトリミング</h3><p class="muted">タップして、映す範囲や使う場面を選べます。</p><div id="videoCuts"></div></section>
 <div class="card"><label class="switch"><span><strong>地球儀の見出し</strong><small>冒頭の地球に縦書きの言葉を重ねます</small></span><input type="checkbox" id="headings" role="switch"></label>
 <div id="headingFields" hidden><div class="heading-columns"><label>右列 <input id="titleRight" maxlength="26" value="一度は訪れたい"></label><label>左列 <input id="titleLeft" maxlength="26"></label></div>
