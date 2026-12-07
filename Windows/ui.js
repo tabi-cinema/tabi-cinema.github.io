@@ -28,6 +28,8 @@
       for (const button of buttons) {
         const on = button.dataset.value === select.value;
         button.setAttribute('aria-checked', on);
+        // 端末が対応しない選択肢(画質など)は押せないようにする
+        button.disabled = select.querySelector('option[value="' + button.dataset.value + '"]')?.disabled ?? false;
         button.tabIndex = on ? 0 : -1;
       }
     }
@@ -48,7 +50,7 @@
     segments.push(sync);
     sync();
   }
-  for (const id of ['aspect', 'seconds']) {
+  for (const id of ['aspect', 'seconds', 'quality']) {
     const select = document.getElementById(id);
     if (select) segment(select);
   }

@@ -778,6 +778,7 @@ function updateMediaCounts() {
   $('orderProgress').max = Math.max(assets.length,1);
   $('orderStatus').textContent = pending ? '素材を準備中（残り'+pending+'件）' : '';
   $('duration').textContent = '完成動画　'+(4 + assets.length*+$('seconds').value)+'秒';
+  updateQualityNote();
 }
 function media() {
   $('media').replaceChildren();
@@ -1143,7 +1144,7 @@ $('arrivalArrows').onclick = event => {
   arrivalY = clamp(arrivalY+Number(button.dataset.dy)*.025,.15,.85);
   refreshArrival();
 };
-$('aspect').onchange = () => { refreshArrival(); refreshHeadings(); };
+$('aspect').onchange = () => { refreshArrival(); refreshHeadings(); updateQualityNote(); };
 $('titleOptions').onchange = refreshArrival;
 $('englishPlace').oninput = refreshArrival;
 function titles(ctx,w,h,time,settings) {
@@ -1151,6 +1152,46 @@ function titles(ctx,w,h,time,settings) {
   else if (settings.headings) globeHeadings(ctx,w,h,settings.headings);
 }
 const exportFPS = 30;
+// 書き出しの画質(標準1080p/高画質2K/4K)。1080pを超える画質は、その画素数に合うH.264の規格レベル(5.0/5.1)を指定する。
+const qualities = {
+  1080:{size:[1080,1920],codec:'avc1.420028',bitrate:11000000,cost:1},
+  1440:{size:[1440,2560],codec:'avc1.420032',bitrate:20000000,cost:1.8},
+  2160:{size:[2160,3840],codec:'avc1.420033',bitrate:36000000,cost:4}
+};
+function exportQuality() { return qualities[$('quality').value] || qualities[1080]; }
+function encoderConfig(quality,width,height) {
+  return {codec:quality.codec,width,height,bitrate:quality.bitrate,framerate:exportFPS,
+    latencyMode:'quality',avc:{format:'avc'}};
+}
+// 端末が縦・横とも書き出せない画質は選べないようにする
+async function checkQualities() {
+  for (const [key,quality] of Object.entries(qualities)) {
+    if (key==='1080') continue;
+    const [short,long] = quality.size;
+    let supported = false;
+    try {
+      supported = !!window.VideoEncoder && typeof Mp4Muxer !== 'undefined'
+        && (await VideoEncoder.isConfigSupported(encoderConfig(quality,short,long))).supported
+        && (await VideoEncoder.isConfigSupported(encoderConfig(quality,long,short))).supported;
+    } catch {}
+    const option = $('quality').querySelector('option[value="'+key+'"]');
+    option.disabled = !supported;
+    if (!supported) option.textContent += '(非対応)';
+  }
+  if ($('quality').selectedOptions[0]?.disabled) $('quality').value = '1080';
+  updateQualityNote();
+}
+function updateQualityNote() {
+  const quality = exportQuality();
+  const seconds = 4 + assets.length*+$('seconds').value;
+  const megabytes = Math.max(1,Math.round(quality.bitrate*seconds/8/1e6));
+  const [short,long] = quality.size;
+  const size = $('aspect').value==='v' ? short+'×'+long : long+'×'+short;
+  $('qualityNote').textContent = size+'・容量は最大約'+megabytes+'MB'
+    + (quality.cost>1 ? '・作成時間は標準の約'+quality.cost+'倍' : '')
+    + (quality.size[0]===2160 ? '。端末への負担が大きく、古い端末では作成できないことがあります。' : '');
+}
+$('quality').onchange = updateQualityNote;
 function framePainter(canvas,globe,settings) {
   const {width,height} = canvas;
   const ctx = canvas.getContext('2d',{alpha:false});
@@ -1191,8 +1232,7 @@ function requireForeground() {
 async function encodeMP4(canvas,draw,seconds,total) {
   if (!window.VideoEncoder || !window.VideoFrame || typeof Mp4Muxer === 'undefined') return;
   const {width,height} = canvas;
-  const config = {codec:'avc1.420028',width,height,bitrate:11000000,framerate:exportFPS,
-    latencyMode:'quality',avc:{format:'avc'}};
+  const config = encoderConfig(exportQuality(),width,height);
   if (!(await VideoEncoder.isConfigSupported(config)).supported) return;
   const muxer = new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),
     video:{codec:'avc',width,height,frameRate:exportFPS},fastStart:'in-memory'});
@@ -1273,11 +1313,13 @@ async function waitForExport(result,timeout) {
 async function record() {
   const settings = {seconds:+$('seconds').value,headings:$('headings').checked ? headingSettings() : null,arrival:arrivalSettings()};
   const c = document.createElement('canvas');
-  [c.width,c.height] = $('aspect').value==='v' ? [1080,1920] : [1920,1080];
+  const quality = exportQuality();
+  const [short,long] = quality.size;
+  [c.width,c.height] = $('aspect').value==='v' ? [short,long] : [long,short];
   const aerial = await prepareSatellite(destination);
   const globe = satelliteRenderer(destination,aerial);
   const total = 4 + assets.length*settings.seconds;
-  const draw = framePainter(c,globe,settings);
+  let draw = framePainter(c,globe,settings);
   const caption = '';
   $('status').textContent = '動画を合成しています… この画面を開いたままお待ちください。';
   const thumbnail = assets[0].thumbnail || (() => {
@@ -1295,8 +1337,15 @@ async function record() {
     $('progress').value = 0;
   }
   $('status').textContent = '互換モードで動画を合成しています…';
+  const downgraded = quality !== qualities[1080];
+  if (downgraded) {
+    // 互換モード(録画方式)は高い画質に追いつかないため、標準の大きさで作る
+    [c.width,c.height] = $('aspect').value==='v' ? [1080,1920] : [1920,1080];
+    draw = framePainter(c,globe,settings);
+    $('status').textContent = '互換モード(標準画質)で動画を合成しています…';
+  }
   const blob = await recordCompatible(c,draw,settings.seconds,total);
-  return {blob,caption,thumbnail};
+  return {blob,caption,thumbnail,downgraded};
 }
 async function recordCompatible(canvas,draw,seconds,total) {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('この環境は動画生成に対応していません。');
@@ -1389,7 +1438,7 @@ async function render() {
   $('progress').value = 0;
   $('progress').hidden = false;
   try {
-    const {blob,caption,thumbnail} = await record();
+    const {blob,caption,thumbnail,downgraded} = await record();
     movie = blob;
     $('imageryCaption').value = caption;
     $('captionPanel').hidden = !caption;
@@ -1397,7 +1446,7 @@ async function render() {
     $('player').src = previewURL;
     $('player').hidden = false;
     $('save').textContent = native ? 'アルバムに保存' : (movie.type.includes('mp4') ? 'MP4をダウンロード':'WebMをダウンロード');
-    $('status').textContent = '';
+    $('status').textContent = downgraded ? 'この素材では選んだ画質で作れなかったため、標準画質(互換モード)で作りました。' : '';
     const createdAt = Date.now();
     const id = crypto.randomUUID?.() ?? createdAt+'-'+Math.random();
     try {
@@ -1531,6 +1580,7 @@ $('done').onclick = () => {
   headingGlobe = headingPlace = undefined;
   document.querySelector('input[name=arrivalStyle][value=center]').checked = true;
   $('seconds').value = '1';
+  $('quality').value = '1080';
   $('headings').checked = false;
   $('headingFields').hidden = true;
   $('titleRight').value = '一度は訪れたい';
@@ -1567,3 +1617,4 @@ window.addEventListener('popstate',() => {
   back.click();
 });
 media();
+checkQualities();
