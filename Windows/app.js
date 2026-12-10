@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const native = window.webkit?.messageHandlers?.tabi;
-const stages = ['home', 'history', 'historyDetail', 'guide', 'destination', 'files', 'order', 'settings', 'preview'];
+const stages = ['home', 'history', 'historyDetail', 'guide', 'plus', 'destination', 'files', 'order', 'settings', 'preview'];
 const serif = '"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",serif';
 const titleNames = {
   '天橋立': ['amanohashidate','京都','Kyoto, Japan'],
@@ -50,7 +50,7 @@ function show(stage) {
     historyMovie = historyURL = undefined;
   }
   for (const id of stages) $(id).hidden = id !== stage;
-  $('flowHeader').hidden = ['home','history','historyDetail','guide'].includes(stage);
+  $('flowHeader').hidden = ['home','history','historyDetail','guide','plus'].includes(stage);
   $(stage).classList.remove('appear');
   void $(stage).offsetWidth;
   $(stage).classList.add('appear');
