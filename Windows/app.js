@@ -435,6 +435,8 @@ function releaseSource(source) {
     source.removeAttribute('src');
     source.load();
     source.remove();
+  } else if (source instanceof HTMLCanvasElement) {
+    source.width = source.height = 0;
   } else {
     source.removeAttribute('src');
   }
@@ -561,7 +563,31 @@ async function chooseClip(asset,video,seconds) {
   }
   return start;
 }
-async function openScene(asset,seconds) {
+// 書き出し用の縮小コピー(長辺2160px)では画面を覆うのに足りないとき(2K・4K、横長の写真を縦動画にするときなど)、
+// 元の写真から必要な大きさだけ縮小し直す。iPhoneのキャンバスの上限に収まるよう画素数を抑える。
+const photoPixelLimit = 16000000;
+async function sharperPhoto(asset,prepared,frame) {
+  const needed = Math.min(1,Math.max(frame.width/asset.width,frame.height/asset.height)*currentFraming(asset).zoom);
+  const target = Math.min(needed,Math.sqrt(photoPixelLimit/(asset.width*asset.height)));
+  if (target <= prepared.naturalWidth/asset.width*1.05) return;
+  const original = new Image();
+  try {
+    original.src = asset.url;
+    await original.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1,Math.round(original.naturalWidth*target));
+    canvas.height = Math.max(1,Math.round(original.naturalHeight*target));
+    const context = canvas.getContext('2d',{alpha:false});
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(original,0,0,canvas.width,canvas.height);
+    return canvas;
+  } catch {
+    return; // 元の写真を読めないときは縮小コピーのまま作る
+  } finally {
+    releaseSource(original);
+  }
+}
+async function openScene(asset,seconds,frame) {
   const source = asset.isVideo ? attachVideo(asset.url,'auto') : new Image();
   try {
     if (asset.isVideo) {
@@ -569,6 +595,11 @@ async function openScene(asset,seconds) {
     }
     source.src = asset.photoURL || asset.url;
     await source.decode();
+    const sharper = frame && asset.photoURL && await sharperPhoto(asset,source,frame);
+    if (sharper) {
+      releaseSource(source);
+      return {source:sharper,start:0};
+    }
     return {source,start:0};
   } catch (error) {
     releaseSource(source);
@@ -1261,7 +1292,7 @@ async function encodeMP4(canvas,draw,seconds,total) {
         if (stepping) {
           if (current) releaseSource(current.source);
           current = undefined;
-          current = await openScene(asset,seconds);
+          current = await openScene(asset,seconds,canvas);
           currentIndex = assetIndex;
           sceneStarted = performance.now();
         }
@@ -1393,7 +1424,7 @@ async function recordCompatible(canvas,draw,seconds,total) {
       for (const [index,asset] of assets.entries()) {
         requireForeground();
         recorder.pause();
-        const {source} = await openScene(asset,seconds);
+        const {source} = await openScene(asset,seconds,canvas);
         try {
           const offset = 4+index*seconds;
           requireForeground();
