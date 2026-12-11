@@ -50,7 +50,7 @@
     segments.push(sync);
     sync();
   }
-  for (const id of ['aspect', 'seconds', 'quality']) {
+  for (const id of ['template', 'aspect', 'seconds', 'quality']) {
     const select = document.getElementById(id);
     if (select) segment(select);
   }

@@ -26,6 +26,9 @@ const samples = [
 let destination, assets = [], previewURL, movie, shareFile, rendering = false, selecting = false;
 let requestNumber = 0, placeRequest, drag, historyRequest = 0;
 let historyMovie, historyURL, nativeSave, opening;
+// 冒頭の場面(地球儀・ルート地図・リキャップのタイトル)の長さ。テンプレートごとに record() で決める
+let introSeconds = 4;
+let routeOrigin;
 const world = new Image();
 world.src = worldSource;
 const loadedWorld = world.decode();
@@ -808,7 +811,10 @@ function updateMediaCounts() {
   $('orderProgress').value = assets.length-pending;
   $('orderProgress').max = Math.max(assets.length,1);
   $('orderStatus').textContent = pending ? '素材を準備中（残り'+pending+'件）' : '';
-  $('duration').textContent = '完成動画　'+(4 + assets.length*+$('seconds').value)+'秒';
+  const template = plusTemplate();
+  const intro = template==='recap' ? tabiTemplates.RECAP_INTRO : template==='route' ? tabiTemplates.ROUTE_SECONDS : 4;
+  const per = template==='recap' ? tabiTemplates.RECAP_SECONDS : +$('seconds').value;
+  $('duration').textContent = '完成動画　'+Math.round((intro + assets.length*per)*10)/10+'秒';
   updateQualityNote();
 }
 function media() {
@@ -962,7 +968,7 @@ $('pick').onchange = async () => {
   const files = [...$('pick').files];
   const available = 20-assets.length;
   const batch = files.slice(0,available).map(file => ({
-    name:file.name,url:URL.createObjectURL(file),
+    name:file.name,url:URL.createObjectURL(file),date:file.lastModified||0,
     isVideo:file.type.startsWith('video/') || /\.(mov|mp4|webm|m4v)$/i.test(file.name)
   }));
   if (!files.length) return;
@@ -1001,6 +1007,7 @@ $('toSettings').onclick = () => {
 $('orderNext').onclick = () => {
   if (assets.length < 5 || assets.some(asset => !asset.ready)) return;
   show('settings');
+  refreshTemplate();
   refreshArrival();
   refreshHeadings();
   showVideoCuts();
@@ -1179,8 +1186,15 @@ $('aspect').onchange = () => { refreshArrival(); refreshHeadings(); updateQualit
 $('titleOptions').onchange = refreshArrival;
 $('englishPlace').oninput = refreshArrival;
 function titles(ctx,w,h,time,settings) {
-  if (time>=4) arrivalTitle(ctx,w,h,settings.arrival);
-  else if (settings.headings) globeHeadings(ctx,w,h,settings.headings);
+  if (settings.template==='recap') {
+    if (time<introSeconds) return;
+    const index = Math.min(assets.length-1,Math.floor((time-introSeconds)/settings.seconds));
+    tabiTemplates.recapOverlay(ctx,w,h,settings.recap,index);
+    if (time>=settings.total-1.2) arrivalTitle(ctx,w,h,settings.arrival);
+    return;
+  }
+  if (time>=introSeconds) arrivalTitle(ctx,w,h,settings.arrival);
+  else if (settings.template==='standard' && settings.headings) globeHeadings(ctx,w,h,settings.headings);
 }
 const exportFPS = 30;
 // 書き出しの画質(標準1080p/高画質2K/4K)。1080pを超える画質は、その画素数に合うH.264の規格レベル(5.0/5.1)を指定する。
@@ -1214,7 +1228,8 @@ async function checkQualities() {
 }
 function updateQualityNote() {
   const quality = exportQuality();
-  const seconds = 4 + assets.length*+$('seconds').value;
+  const recap = $('template')?.value==='recap';
+  const seconds = (recap ? tabiTemplates.RECAP_INTRO : $('template')?.value==='route' ? tabiTemplates.ROUTE_SECONDS : 4) + assets.length*(recap ? tabiTemplates.RECAP_SECONDS : +$('seconds').value);
   const megabytes = Math.max(1,Math.round(quality.bitrate*seconds/8/1e6));
   const [short,long] = quality.size;
   const size = $('aspect').value==='v' ? short+'×'+long : long+'×'+short;
@@ -1228,7 +1243,7 @@ function framePainter(canvas,globe,settings) {
   const ctx = canvas.getContext('2d',{alpha:false});
   // 地球から旅先に降り立った画から、最初の素材へはっきり切り替える(社長の指示で溶け込みはやめた)
   const draw = (time,source,framing) => {
-    if (time<4) globe(ctx,width,height,time/4);
+    if (time<introSeconds) globe(ctx,width,height,time/introSeconds);
     else {
       ctx.fillStyle = '#121221';
       ctx.fillRect(0,0,width,height);
@@ -1265,9 +1280,9 @@ async function encodeMP4(canvas,draw,seconds,total) {
       requireForeground();
       if (failure) throw failure;
       const time = index/exportFPS;
-      if (time<4) draw(time);
+      if (time<introSeconds) draw(time);
       else {
-        const assetIndex = Math.min(assets.length-1,Math.floor((time-4)/seconds));
+        const assetIndex = Math.min(assets.length-1,Math.floor((time-introSeconds)/seconds));
         const asset = assets[assetIndex];
         const stepping = currentIndex !== assetIndex;
         if (stepping) {
@@ -1279,7 +1294,7 @@ async function encodeMP4(canvas,draw,seconds,total) {
         }
         const {source,start} = current;
         if (asset.isVideo) {
-          const offset = time-4-assetIndex*seconds;
+          const offset = time-introSeconds-assetIndex*seconds;
           const lastFrame = Math.max(start,source.duration-1/exportFPS);
           await seekToFrame(source,Math.min(lastFrame,start+offset),1800,8);
           if (performance.now()-sceneStarted > 3500+seconds*1500) {
@@ -1323,14 +1338,29 @@ async function waitForExport(result,timeout) {
   } finally { clearTimeout(timer); }
 }
 async function record() {
-  const settings = {seconds:+$('seconds').value,headings:$('headings').checked ? headingSettings() : null,arrival:arrivalSettings()};
+  const template = plusTemplate();
+  const settings = {template,seconds:template==='recap' ? tabiTemplates.RECAP_SECONDS : +$('seconds').value,
+    headings:$('headings').checked ? headingSettings() : null,arrival:arrivalSettings()};
   const c = document.createElement('canvas');
   const quality = exportQuality();
   const [short,long] = quality.size;
   [c.width,c.height] = $('aspect').value==='v' ? [short,long] : [long,short];
-  const aerial = await prepareSatellite(destination);
-  const globe = satelliteRenderer(destination,aerial);
-  const total = 4 + assets.length*settings.seconds;
+  let globe;
+  if (template==='route') {
+    $('status').textContent = '地図を読み込んでいます…';
+    introSeconds = tabiTemplates.ROUTE_SECONDS;
+    globe = tabiTemplates.routePainter(await tabiTemplates.prepareRoute(routeOrigin,destination,c.width,c.height));
+  } else if (template==='recap') {
+    introSeconds = tabiTemplates.RECAP_INTRO;
+    settings.recap = await tabiTemplates.prepareRecap(assets,destination);
+    globe = tabiTemplates.recapIntro(settings.recap);
+  } else {
+    introSeconds = 4;
+    const aerial = await prepareSatellite(destination);
+    globe = satelliteRenderer(destination,aerial);
+  }
+  const total = introSeconds + assets.length*settings.seconds;
+  settings.total = total;
   let draw = framePainter(c,globe,settings);
   const caption = '';
   $('status').textContent = '動画を合成しています… この画面を開いたままお待ちください。';
@@ -1401,13 +1431,13 @@ async function recordCompatible(canvas,draw,seconds,total) {
     capture(0);
     recorder.start();
     try {
-      await section(0,4);
+      await section(0,introSeconds);
       for (const [index,asset] of assets.entries()) {
         requireForeground();
         recorder.pause();
         const {source} = await openScene(asset,seconds,canvas);
         try {
-          const offset = 4+index*seconds;
+          const offset = introSeconds+index*seconds;
           requireForeground();
           if (asset.isVideo) await waitForExport(source.play(),4000);
           recorder.resume();
@@ -1442,6 +1472,7 @@ function clearPreview() {
 }
 async function render() {
   if (rendering || assets.length<5 || assets.some(asset => !asset.ready)) return;
+  if (plusTemplate()==='route' && !routeOrigin) { notice('ルート地図の出発地を選んでください。'); $('routeFields').scrollIntoView({block:'center'}); return; }
   rendering = true;
   clearPreview();
   show('preview');
@@ -1481,6 +1512,59 @@ async function render() {
   }
 }
 $('render').onclick = render;
+// ---- テンプレート(旅シネマ Plus。試作・日本国内向け) ----
+// Plus のテンプレートは購入コードが有効なときだけ選べる。それ以外は標準として作る。
+function plusTemplate() {
+  const value = $('template').value;
+  return value!=='standard' && window.tabiPlus?.active() ? value : 'standard';
+}
+function refreshTemplate() {
+  const plus = !!window.tabiPlus?.active();
+  for (const option of $('template').options) if (option.value!=='standard') option.disabled = !plus;
+  if (!plus) $('template').value = 'standard';
+  const template = plusTemplate();
+  $('routeFields').hidden = template!=='route';
+  $('secondsField').hidden = template==='recap';
+  $('headingsCard').hidden = template!=='standard';
+  $('templateNote').textContent = {
+    standard:'宇宙から地球が旅先へ近づいていきます。'+(plus ? '' : 'ルート地図・リキャップは旅シネマ Plus で使えます。'),
+    route:'旅シネマ Plus・出発地から旅先まで、地図の上を飛行機が進みます(日本国内)。',
+    recap:'旅シネマ Plus・写真・動画を0.4秒ずつテンポよくつなぎ、日付を重ねます。'
+  }[template];
+  if (template==='route') $('originName').textContent = routeOrigin ? '出発地: '+[routeOrigin.name,routeOrigin.region].filter(Boolean).join('　') : '出発地を検索して選んでください。';
+  updateQualityNote();
+  updateMediaCounts();
+  showVideoCuts();
+}
+$('template').addEventListener('change',refreshTemplate);
+$('originSearch').onsubmit = async event => {
+  event.preventDefault();
+  const query = $('originQuery').value.trim();
+  if (!query) return;
+  const box = $('originResults');
+  box.textContent = '検索中…';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(),7000);
+  let items = [];
+  try { items = await findPlaces(query,controller.signal); } catch {}
+  finally { clearTimeout(timer); }
+  const offline = samples.filter(item => item.name.includes(query) || item.region.includes(query));
+  const matches = mergePlaces([...offline,...items]).filter(item => isJapanDestination(item));
+  box.replaceChildren();
+  for (const item of matches.slice(0,8)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'result';
+    button.textContent = [item.name,item.region].filter(Boolean).join('　');
+    button.onclick = () => {
+      routeOrigin = item;
+      box.replaceChildren();
+      refreshTemplate();
+    };
+    box.append(button);
+  }
+  if (!matches.length) box.textContent = '国内の候補が見つかりませんでした。別の言い方で検索してください。';
+};
 $('copyCaption').onclick = () => copyCredit('imageryCaption','captionNotice');
 async function copyCredit(fieldId,statusId) {
   const field = $(fieldId);
