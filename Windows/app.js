@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const native = window.webkit?.messageHandlers?.tabi;
-const stages = ['home', 'history', 'historyDetail', 'guide', 'destination', 'files', 'order', 'settings', 'preview'];
+const stages = ['home', 'history', 'historyDetail', 'guide', 'plus', 'destination', 'files', 'order', 'settings', 'preview'];
 const serif = '"Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",serif';
 const titleNames = {
   '天橋立': ['amanohashidate','京都','Kyoto, Japan'],
@@ -50,7 +50,7 @@ function show(stage) {
     historyMovie = historyURL = undefined;
   }
   for (const id of stages) $(id).hidden = id !== stage;
-  $('flowHeader').hidden = ['home','history','historyDetail','guide'].includes(stage);
+  $('flowHeader').hidden = ['home','history','historyDetail','guide','plus'].includes(stage);
   $(stage).classList.remove('appear');
   void $(stage).offsetWidth;
   $(stage).classList.add('appear');
@@ -435,6 +435,8 @@ function releaseSource(source) {
     source.removeAttribute('src');
     source.load();
     source.remove();
+  } else if (source instanceof HTMLCanvasElement) {
+    source.width = source.height = 0;
   } else {
     source.removeAttribute('src');
   }
@@ -561,7 +563,31 @@ async function chooseClip(asset,video,seconds) {
   }
   return start;
 }
-async function openScene(asset,seconds) {
+// 書き出し用の縮小コピー(長辺2160px)では画面を覆うのに足りないとき(2K・4K、横長の写真を縦動画にするときなど)、
+// 元の写真から必要な大きさだけ縮小し直す。iPhoneのキャンバスの上限に収まるよう画素数を抑える。
+const photoPixelLimit = 16000000;
+async function sharperPhoto(asset,prepared,frame) {
+  const needed = Math.min(1,Math.max(frame.width/asset.width,frame.height/asset.height)*currentFraming(asset).zoom);
+  const target = Math.min(needed,Math.sqrt(photoPixelLimit/(asset.width*asset.height)));
+  if (target <= prepared.naturalWidth/asset.width*1.05) return;
+  const original = new Image();
+  try {
+    original.src = asset.url;
+    await original.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1,Math.round(original.naturalWidth*target));
+    canvas.height = Math.max(1,Math.round(original.naturalHeight*target));
+    const context = canvas.getContext('2d',{alpha:false});
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(original,0,0,canvas.width,canvas.height);
+    return canvas;
+  } catch {
+    return; // 元の写真を読めないときは縮小コピーのまま作る
+  } finally {
+    releaseSource(original);
+  }
+}
+async function openScene(asset,seconds,frame) {
   const source = asset.isVideo ? attachVideo(asset.url,'auto') : new Image();
   try {
     if (asset.isVideo) {
@@ -569,6 +595,11 @@ async function openScene(asset,seconds) {
     }
     source.src = asset.photoURL || asset.url;
     await source.decode();
+    const sharper = frame && asset.photoURL && await sharperPhoto(asset,source,frame);
+    if (sharper) {
+      releaseSource(source);
+      return {source:sharper,start:0};
+    }
     return {source,start:0};
   } catch (error) {
     releaseSource(source);
@@ -1195,35 +1226,16 @@ $('quality').onchange = updateQualityNote;
 function framePainter(canvas,globe,settings) {
   const {width,height} = canvas;
   const ctx = canvas.getContext('2d',{alpha:false});
-  // 地球から旅先に降り立った瞬間の画を、最初の素材の頭で溶かして切り替える(急に画が変わらないように)
-  const fade = Math.min(.4,settings.seconds*.5);
-  let arrival;
+  // 地球から旅先に降り立った画から、最初の素材へはっきり切り替える(社長の指示で溶け込みはやめた)
   const draw = (time,source,framing) => {
     if (time<4) globe(ctx,width,height,time/4);
     else {
       ctx.fillStyle = '#121221';
       ctx.fillRect(0,0,width,height);
       crop(ctx,source,width,height,framing);
-      const blend = 1-(time-4)/fade;
-      if (blend>0) {
-        if (!arrival) {
-          arrival = document.createElement('canvas');
-          arrival.width = width;
-          arrival.height = height;
-          globe(arrival.getContext('2d',{alpha:false}),width,height,1);
-        }
-        ctx.save();
-        ctx.globalAlpha = blend*blend*(3-2*blend);
-        ctx.drawImage(arrival,0,0);
-        ctx.restore();
-      } else if (arrival) {
-        arrival.width = arrival.height = 0;
-        arrival = undefined;
-      }
     }
     titles(ctx,width,height,time,settings);
   };
-  draw.blendUntil = 4+fade;
   return draw;
 }
 function requireForeground() {
@@ -1261,7 +1273,7 @@ async function encodeMP4(canvas,draw,seconds,total) {
         if (stepping) {
           if (current) releaseSource(current.source);
           current = undefined;
-          current = await openScene(asset,seconds);
+          current = await openScene(asset,seconds,canvas);
           currentIndex = assetIndex;
           sceneStarted = performance.now();
         }
@@ -1274,7 +1286,7 @@ async function encodeMP4(canvas,draw,seconds,total) {
             throw new Error('動画フレームの取得が遅いため、互換モードに切り替えます。');
           }
         }
-        if (stepping || asset.isVideo || time<draw.blendUntil) draw(time,source,currentFraming(asset));
+        if (stepping || asset.isVideo) draw(time,source,currentFraming(asset));
       }
       const timestamp = Math.round(index*1000000/exportFPS);
       const next = Math.round((index+1)*1000000/exportFPS);
@@ -1393,7 +1405,7 @@ async function recordCompatible(canvas,draw,seconds,total) {
       for (const [index,asset] of assets.entries()) {
         requireForeground();
         recorder.pause();
-        const {source} = await openScene(asset,seconds);
+        const {source} = await openScene(asset,seconds,canvas);
         try {
           const offset = 4+index*seconds;
           requireForeground();

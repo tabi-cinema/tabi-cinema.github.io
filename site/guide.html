@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>使い方ガイド｜旅シネマ</title>
+<meta name="description" content="旅シネマで、旅の写真と動画から「地球から旅先へ」降りていく縦型・横型の動画を作る手順を、画面ごとにくわしく説明します。">
+<meta name="theme-color" content="#120d22">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/page.css">
+</head>
+<body>
+<header><nav class="nav" aria-label="メイン">
+  <a class="brand" href="./"><img src="assets/mark.svg" alt="">旅シネマ</a>
+  <div class="links"><a href="guide.html" aria-current="page">使い方ガイド</a><a href="faq.html">よくある質問</a><a href="articles/">読みもの</a><a href="app/">アプリを開く</a></div>
+</nav></header>
+<main>
+  <p class="crumb"><a href="./">トップ</a> ＞ 使い方ガイド</p>
+  <h1>使い方ガイド</h1>
+  <p class="date">対象：旅シネマ 0.4.3／更新日：2026年12月11日</p>
+  <p class="intro">旅シネマは、旅で撮った写真と動画を選ぶだけで、宇宙から見た地球が旅先へ近づいていき、そのまま旅の景色につながる動画を作るウェブアプリです。このページでは、はじめて使う方に向けて、準備から保存・SNSへの投稿まで、画面の順にくわしく説明します。</p>
+  <nav class="toc" aria-label="目次"><b>このページの内容</b>
+    <ol>
+      <li><a href="#prepare">はじめる前に（ホーム画面への追加）</a></li>
+      <li><a href="#destination">行き先を選ぶ</a></li>
+      <li><a href="#media">写真・動画を選ぶ</a></li>
+      <li><a href="#order">順番を決める</a></li>
+      <li><a href="#finish">仕上げ（形・画質・文字）</a></li>
+      <li><a href="#trim">素材のトリミング</a></li>
+      <li><a href="#save">プレビューと保存</a></li>
+      <li><a href="#history">作った動画を見返す</a></li>
+      <li><a href="#sns">SNSに投稿するとき</a></li>
+      <li><a href="#trouble">うまくいかないとき</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="prepare">1. はじめる前に（ホーム画面への追加）</h2>
+  <p>旅シネマはブラウザで動くアプリです。App Store や Google Play からインストールする必要はありません。スマホのホーム画面に追加しておくと、ほかのアプリと同じようにアイコンから開けます。</p>
+  <h3>iPhone（Safari）</h3>
+  <ol><li>Safariで <a href="app/">旅シネマのアプリ</a> を開きます。</li><li>画面下の「共有」ボタンから「ホーム画面に追加」を選びます。</li><li>「ウェブアプリとして開く」がオンになっていることを確かめて「追加」を押します。</li></ol>
+  <h3>Android（Chrome）</h3>
+  <ol><li>Chromeでアプリを開きます。</li><li>右上のメニュー（︙）から「ホーム画面に追加」を選びます。</li><li>ホーム画面のアイコンから起動します。</li></ol>
+  <p>パソコンでは、最新版の Chrome または Microsoft Edge で使えます。</p>
+  <div class="note">写真・動画はスマホやパソコンの中だけで処理し、サーバーへは送りません。通信が弱い場所でも素材の読み込みはできますが、地名の検索と地球の衛星画像の取得には通信を使います。</div>
+
+  <h2 id="destination">2. 行き先を選ぶ</h2>
+  <p>ホームの「動画を作る」を押すと、最初に行き先を選ぶ画面になります。ここで選んだ場所に向かって、動画の冒頭で地球が近づいていきます。</p>
+  <figure><img src="assets/howto/destination.webp" width="540" height="1108" loading="lazy" alt="行き先を選ぶ画面。「天授庵」で検索した候補が並んでいる"><figcaption>「天授庵」で検索したところ</figcaption></figure>
+  <ul>
+    <li>地名、観光地名、お寺や公園の名前などを入力して「検索」を押し、候補から選びます。</li>
+    <li>英語の地名が見つかった場合は、到着タイトルに使う英字表記が自動で入ります（あとで直せます）。</li>
+    <li>ピンの位置がずれているときは「位置を調整」を開き、地図をタップしてズームする場所を決めます。「世界・広域・周辺」で地図の範囲を切り替えたり、緯度・経度を直接入力したりもできます。</li>
+    <li>通信できないときも、天橋立など一部の地名はアプリに入っているデータから検索できます。</li>
+  </ul>
+
+  <h2 id="media">3. 写真・動画を選ぶ</h2>
+  <p>「写真・動画を追加」から、使いたい素材を写真と動画あわせて<strong>5〜20件</strong>選びます。選んだ素材は一覧に並び、タップすると選択から外せます。</p>
+  <figure><img src="assets/howto/media.webp" width="540" height="1108" loading="lazy" alt="写真・動画を選ぶ画面。選んだ素材のサムネイルが並ぶ"><figcaption>選んだ素材が一覧に並ぶ</figcaption></figure>
+  <ul>
+    <li>1素材の長さを1〜2秒にする場合、10件前後がちょうどよい長さ（15〜25秒ほど）になります。</li>
+    <li>素材を選んだあとにページを再読み込みしたり閉じたりしようとすると、確認が出ます。選んだ素材が消えないようにするためです。</li>
+  </ul>
+
+  <h2 id="order">4. 順番を決める</h2>
+  <p>「素材の順番」では、サムネイルを見ながら並べ替えます。右端のつまみを長押ししたまま上下に動かすか、矢印ボタンで1つずつ移動します。旅の流れ（出発→移動→到着→景色→食事→帰り道など）に沿って並べると、見る人に伝わりやすくなります。</p>
+
+  <h2 id="finish">5. 仕上げ（形・画質・文字）</h2>
+  <p>「仕上げ」では、動画の形と、地球の場面・到着の場面に出す文字を決めます。</p>
+  <figure><img src="assets/howto/finish.webp" width="540" height="1108" loading="lazy" alt="仕上げ画面。動画の向き・1素材の長さ・画質を選ぶ"><figcaption>仕上げの画面</figcaption></figure>
+  <table>
+    <tr><th>向き</th><td>縦（9:16）はリールやショート動画向け、横（16:9）はYouTubeやテレビで見る動画向けです。同じ素材で、縦版と横版の両方を作れます。</td></tr>
+    <tr><th>1素材の長さ</th><td>0.5秒・1秒・2秒・3秒から選びます。テンポよく見せたいときは短め、景色をじっくり見せたいときは長めにします。</td></tr>
+    <tr><th>画質</th><td>標準（1080p）・高画質（2K）・4Kから選べます。端末が対応していない画質は選べません。高い画質ほど作成時間と容量が増えます（目安が画面に表示されます）。</td></tr>
+    <tr><th>地球儀の見出し</th><td>冒頭の地球に、縦書きの言葉を2列まで重ねられます。列ごとに位置と文字の大きさを調整できます。</td></tr>
+    <tr><th>到着タイトル</th><td>旅先に降り立ったところから最後まで、地名を縦書きの日本語と英字で表示します。区切り線のあり・なしと、上下の位置を選べます。</td></tr>
+  </table>
+
+  <h2 id="trim">6. 素材のトリミング</h2>
+  <p>「素材のトリミング」で素材をタップすると、完成する動画の枠を見ながら、写真や動画のどこを映すかを決められます。</p>
+  <ul>
+    <li>写真・動画とも、拡大と位置の調整ができます。縦版と横版の調整は別々に保存されます。</li>
+    <li>動画の素材では、下のフィルム（場面の並び）にある黄色い枠を動かして、使う場面を選びます。使う長さは「1素材の長さ」に合わせて決まります。</li>
+    <li>何もしない場合は、明るさや輪郭を手がかりに、使う場面を自動で選びます。「自動に戻す」でいつでも元に戻せます。</li>
+  </ul>
+
+  <h2 id="save">7. プレビューと保存</h2>
+  <p>「プレビューを作る」を押すと、動画の作成が始まります。作成中はアプリを画面の前面に置いたままにしてください。ほかのアプリに切り替えると、作成が止まることがあります。</p>
+  <figure><img src="assets/howto/preview.webp" width="540" height="1108" loading="lazy" alt="プレビュー画面。動画を保存するボタンがある"><figcaption>完成したらプレビューで確認して保存</figcaption></figure>
+  <ul>
+    <li>「動画を保存」でMP4ファイル（対応しない環境ではWebM）として保存します。</li>
+    <li>対応している端末では「共有・写真に保存」から、写真アプリへの保存やSNSアプリへの共有ができます。iPhoneでは共有メニューの「ビデオを保存」を選びます。</li>
+    <li>動画に音声は入りません。SNSに投稿するときに、各SNSの機能でお好きな音楽を付けられます。</li>
+  </ul>
+
+  <h2 id="history">8. 作った動画を見返す</h2>
+  <p>ホームの「作った動画」には、完成した動画が新しい順に並びます。開くと再生や保存のやり直しができます。一覧は作成から30日たつと自動で消えます。写真アプリやダウンロード先に保存した動画は消えないので、残したい動画は保存しておきましょう。</p>
+
+  <h2 id="sns">9. SNSに投稿するとき</h2>
+  <p>動画の冒頭の地球の場面には、使った地図・衛星画像の出典が自動で表示されます。投稿用に編集するときは、この出典が見えるようにしてください。プレビューや「作った動画」の画面にある「出典をコピー」を使うと、キャプションに貼り付ける出典の文をコピーできます。</p>
+  <p>旅行の動画をより見てもらうコツは、<a href="articles/travel-video-tips.html">旅の写真を、見返したくなる1本の動画にまとめるコツ</a>でも紹介しています。</p>
+
+  <h2 id="trouble">10. うまくいかないとき</h2>
+  <h3>作成の途中で止まる・失敗する</h3>
+  <p>作成中に別のアプリへ切り替えたり、画面が消えたりすると止まることがあります。画面を前面に置いたまま、もう一度作成してください。4Kで作れないときは、標準または高画質（2K）を試してください。</p>
+  <h3>「標準画質（互換モード）で作りました」と表示された</h3>
+  <p>端末やブラウザの状態によって、選んだ画質で作れないときは、録画に近い方式（互換モード）に切り替えて標準の大きさで作ります。動画は問題なく保存できます。</p>
+  <h3>地球の場面が途中で止まる・ぼやける</h3>
+  <p>通信が弱いと、細かい衛星画像・航空写真が届かず、届いた範囲までしか近づかないことがあります。電波のよい場所で作り直すと改善します。</p>
+  <p>ほかにも分からないことがあれば、<a href="faq.html">よくある質問</a>をご覧いただくか、公式サイトの<a href="./#contact">お問い合わせ</a>からお寄せください。</p>
+  <p class="cta"><a class="btn" href="app/">アプリを開く</a></p>
+</main>
+<footer><div class="wrap">
+  <p><a href="./">旅シネマ 公式サイト</a>　<a href="app/">アプリを開く</a>　<a href="guide.html">使い方ガイド</a>　<a href="faq.html">よくある質問</a>　<a href="articles/">読みもの</a></p>
+  <p><a href="terms.html">利用規約</a>　<a href="privacy.html">プライバシーポリシー</a>　<a href="./#contact">お問い合わせ</a></p>
+  <p>© 2026 旅シネマ</p>
+</div></footer>
+</body>
+</html>
