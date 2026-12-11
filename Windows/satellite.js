@@ -16,11 +16,16 @@ const eoxCredits = [
 const radians = Math.PI/180;
 const tilePixels = 256;
 const detailLevels = [4,6,8,10,12,13,14];
-const maxTileRequests = 6;
+const maxTileRequests = 8;
+// Each tier covers 6×6 tiles around the destination so it can fill the whole
+// frame before it appears (a smaller patch showed up as a visible square).
+const patchTiles = 6;
+const patchFade = .35; // tiles of soft edge around each tier
 const imagery = {
   japan: {
     url:(z,x,y) => 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/'+z+'/'+x+'/'+y+'.jpg',
-    sources:zoom => zoom<14 ? [gsiCredit,gsiCreditUrl,gsiLandsatCredit] : [gsiCredit,gsiCreditUrl]
+    sources:zoom => zoom<14 ? [gsiCredit,gsiCreditUrl,gsiLandsatCredit] : [gsiCredit,gsiCreditUrl],
+    blankSea:true // the aerial photos return black tiles over parts of the sea
   },
   world: {
     url:(z,x,y) => 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/GoogleMapsCompatible/'+z+'/'+y+'/'+x+'.jpg',
@@ -57,17 +62,31 @@ function aerialTile(provider,z,x,y,signal) {
       try {
         image.src = url;
         await image.decode();
-        return {image,x,y};
+        return provider.blankSea && blankTile(image) ? null : {image,x,y};
       } finally {
         URL.revokeObjectURL(url);
       }
     }).catch(() => null);
 }
 
+// Tiles without imagery (filled with black, e.g. open sea in the aerial
+// photos) are treated as missing and filled from the coarser tier instead.
+let tileProbe;
+function blankTile(image) {
+  tileProbe ??= document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+  tileProbe.canvas.width = tileProbe.canvas.height = 16;
+  tileProbe.drawImage(image,0,0,16,16);
+  const data = tileProbe.getImageData(0,0,16,16).data;
+  let dark = 0;
+  for (let i=0;i<data.length;i+=4) if (data[i]+data[i+1]+data[i+2]<14) dark++;
+  return dark/(data.length/4)>.2;
+}
+
 function aerialLayer(place,zoom) {
   const center = tilePosition(place.lat,place.lon,zoom);
-  const centerX = Math.floor(center.x), centerY = Math.floor(center.y);
-  return {zoom,center,centerX,centerY,originX:centerX-1,originY:centerY-1,tiles:[]};
+  const half = patchTiles/2;
+  const originX = Math.round(center.x)-half, originY = Math.round(center.y)-half;
+  return {zoom,center,centerX:Math.floor(center.x),centerY:Math.floor(center.y),originX,originY,tiles:[]};
 }
 
 async function loadAerialTiles(place,inJapan,signal) {
@@ -78,26 +97,93 @@ async function loadAerialTiles(place,inJapan,signal) {
     ...aerialLayer(place,zoom),
     provider:inJapan && zoom>=12 ? imagery.japan : imagery.world
   }));
-  const offsets = [[0,0],[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
-  const tasks = offsets.flatMap(([dx,dy]) => layers.map(layer => ({layer,dx,dy})));
-  let next = 0;
+  // Nearest tiles first, for every tier, so a slow connection still yields
+  // complete centers and the outer ring fills in when time allows.
+  const tasks = layers.flatMap(layer => {
+    const list = [];
+    for (let dy=0;dy<patchTiles;dy++) for (let dx=0;dx<patchTiles;dx++) {
+      const x = layer.originX+dx, y = layer.originY+dy;
+      list.push({layer,x,y,distance:Math.hypot(x+.5-layer.center.x,y+.5-layer.center.y)});
+    }
+    return list;
+  }).sort((a,b) => a.distance-b.distance || a.layer.zoom-b.layer.zoom);
+  let next = 0, tried = 0, loaded = 0;
   async function worker() {
     while (next < tasks.length && !signal.aborted) {
-      const {layer,dx,dy} = tasks[next++];
-      const tile = await aerialTile(layer.provider,layer.zoom,layer.centerX+dx,layer.centerY+dy,signal);
-      if (tile) layer.tiles.push(tile);
+      const {layer,x,y} = tasks[next++];
+      const tile = await aerialTile(layer.provider,layer.zoom,x,y,signal);
+      tried++;
+      if (tile) { layer.tiles.push(tile); loaded++; }
+      // Offline or blocked: give up instead of waiting on every request.
+      else if (tried >= 2*maxTileRequests && !loaded) next = tasks.length;
     }
   }
   await Promise.all(Array.from({length:maxTileRequests},worker));
 
   const usable = [];
+  let coarser, colorGain;
   for (const layer of layers) {
     const hasCenter = layer.tiles.some(tile => tile.x === layer.centerX && tile.y === layer.centerY);
     // A missing tier should not cause a jump straight to an isolated close-up.
-    if (!hasCenter || layer.tiles.length < 5) break;
-    usable.push(projectAerialLayer(place,layer,layer.provider.sources(layer.zoom)));
+    if (!hasCenter || layer.tiles.length < 9) break;
+    const patch = composeAerialPatch(layer,coarser,colorGain);
+    if (coarser && coarser.provider !== layer.provider) colorGain = patch.gain;
+    if (coarser) coarser.canvas.width = coarser.canvas.height = 0;
+    coarser = {...layer,canvas:patch.canvas};
+    layer.tiles.length = 0;
+    usable.push(projectAerialLayer(place,layer,patch.canvas,layer.provider.sources(layer.zoom)));
   }
+  if (coarser) coarser.canvas.width = coarser.canvas.height = 0;
   return usable;
+}
+
+// Lay the tiles of one tier on top of the previous (coarser) tier, so a
+// missing tile shows the same place at lower detail instead of a hole.
+// When the imagery provider changes, match the overall color of the new
+// photos to the previous tier so the hand-over does not change the tone.
+function composeAerialPatch(layer,coarser,inheritedGain) {
+  const size = patchTiles*tilePixels;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d',{willReadFrequently:true});
+  let base;
+  if (coarser) {
+    const scale = 2**(layer.zoom-coarser.zoom);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(coarser.canvas,(coarser.originX*scale-layer.originX)*tilePixels,
+      (coarser.originY*scale-layer.originY)*tilePixels,size*scale,size*scale);
+    base = context.getImageData(0,0,size,size);
+  }
+  for (const tile of layer.tiles) {
+    context.drawImage(tile.image,(tile.x-layer.originX)*tilePixels,(tile.y-layer.originY)*tilePixels,tilePixels,tilePixels);
+  }
+  let gain = inheritedGain;
+  if (base && coarser.provider !== layer.provider) {
+    // Compare only where this tier has its own photos.
+    const own = context.getImageData(0,0,size,size).data, old = base.data;
+    const totals = [0,0,0,0,0,0];
+    for (const tile of layer.tiles) {
+      const left = (tile.x-layer.originX)*tilePixels, top = (tile.y-layer.originY)*tilePixels;
+      for (let y=top;y<top+tilePixels;y+=4) for (let x=left;x<left+tilePixels;x+=4) {
+        const i = (y*size+x)*4;
+        for (let k=0;k<3;k++) { totals[k] += own[i+k]; totals[k+3] += old[i+k]; }
+      }
+    }
+    gain = [0,1,2].map(k => Math.min(1.35,Math.max(.75,(totals[k+3]+1)/(totals[k]+1))));
+  }
+  if (gain) {
+    const image = context.getImageData(0,0,size,size), data = image.data;
+    // Pixels filled from the coarser tier already have the matched color.
+    const mask = new Uint8Array(patchTiles*patchTiles);
+    for (const tile of layer.tiles) mask[(tile.y-layer.originY)*patchTiles+tile.x-layer.originX] = 1;
+    for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+      if (!mask[(y/tilePixels|0)*patchTiles+(x/tilePixels|0)]) continue;
+      const i = (y*size+x)*4;
+      data[i] *= gain[0]; data[i+1] *= gain[1]; data[i+2] *= gain[2];
+    }
+    context.putImageData(image,0,0);
+  }
+  return {canvas,gain};
 }
 
 let lastAerial;
@@ -168,35 +254,41 @@ function earthProjection(place,globe = false) {
   };
 }
 
-function projectAerialLayer(place,layer,credits) {
-  const size = 3*tilePixels;
-  const patch = document.createElement('canvas');
-  patch.width = patch.height = size;
-  const context = patch.getContext('2d',{willReadFrequently:true});
-  for (const tile of layer.tiles) {
-    context.drawImage(tile.image,(tile.x-layer.originX)*tilePixels,(tile.y-layer.originY)*tilePixels,tilePixels,tilePixels);
-  }
+function projectAerialLayer(place,layer,patch,credits) {
+  const size = patch.width;
+  const source = document.createElement('canvas');
+  source.width = source.height = size;
+  const context = source.getContext('2d',{willReadFrequently:true});
+  context.drawImage(patch,0,0);
   // Fade only the perimeter of the patch so overlapping levels meet without a hard edge.
   context.globalCompositeOperation = 'destination-in';
+  const edge = patchFade/patchTiles;
   for (const [x,y] of [[size,0],[0,size]]) {
     const mask = context.createLinearGradient(0,0,x,y);
     mask.addColorStop(0,'transparent');
-    mask.addColorStop(.075,'black');
-    mask.addColorStop(.925,'black');
+    mask.addColorStop(edge,'black');
+    mask.addColorStop(1-edge,'black');
     mask.addColorStop(1,'transparent');
     context.fillStyle = mask;
     context.fillRect(0,0,size,size);
   }
   const count = 2**layer.zoom;
   const tileScale = 2*Math.PI*Math.cos(place.lat*radians)/count;
-  const range = 2.1*tileScale;
-  const image = earthProjection(place)(context.getImageData(0,0,size,size),4*tilePixels,range,(lat,deltaLon,out) => {
+  // Distance (in tiles) from the destination to the nearest solid edge of the patch.
+  const reach = Math.min(layer.center.x-layer.originX,layer.originX+patchTiles-layer.center.x,
+    layer.center.y-layer.originY,layer.originY+patchTiles-layer.center.y)-patchFade;
+  const extent = Math.max(layer.center.x-layer.originX,layer.originX+patchTiles-layer.center.x,
+    layer.center.y-layer.originY,layer.originY+patchTiles-layer.center.y);
+  const range = extent*tileScale*1.02;
+  const resolution = Math.min(2048,Math.ceil(2*extent*tilePixels*.9));
+  const image = earthProjection(place)(context.getImageData(0,0,size,size),resolution,range,(lat,deltaLon,out) => {
     const x = layer.center.x+deltaLon/(2*Math.PI)*count;
     const y = (1-Math.asinh(Math.tan(lat))/Math.PI)*count/2;
     out[0] = (x-layer.originX)*tilePixels;
     out[1] = (y-layer.originY)*tilePixels;
   });
-  return {image,range,tileScale,zoom:layer.zoom,credits};
+  source.width = source.height = 0;
+  return {image,range,tileScale,reach,zoom:layer.zoom,credits};
 }
 
 let lastGlobe;
@@ -339,11 +431,23 @@ function satelliteRenderer(place,layers,showCredits = true) {
     // The enlarged crop leaves room for the rotated edges in both formats.
     const viewWidth = w*1.9, viewHeight = h*1.9;
     ctx.translate(-viewWidth/2,-viewHeight/2);
-    drawProjectedImage(ctx,globe,viewWidth,viewHeight,diameter*globeRange);
-    for (const layer of layers) {
-      const tileSize = diameter*layer.tileScale/2;
-      const blend = clamp01((tileSize/unit-.14)/.21);
-      if (!blend) continue;
+    // How far the frame reaches from the pin, measured on the (banked, tilted) map.
+    let frameReach = 0;
+    for (const [cx,cy] of [[0,0],[w,0],[0,h],[w,h]]) {
+      const dx = cx-x, dy = cy-y;
+      const along = dx*Math.cos(bank)+dy*Math.sin(bank);
+      const across = (-dx*Math.sin(bank)+dy*Math.cos(bank))/tilt;
+      frameReach = Math.max(frameReach,Math.hypot(along,across));
+    }
+    // Bring a finer tier in only once it fills the whole frame, then fade it
+    // in over the zoom, so its outline never shows.
+    const blends = layers.map(layer => clamp01((diameter*layer.tileScale/2*layer.reach/frameReach-1.02)/.45));
+    // Tiers (and the globe) under a fully opaque tier are hidden; skip drawing them.
+    const opaque = blends.findLastIndex(blend => blend>=1);
+    if (opaque<0) drawProjectedImage(ctx,globe,viewWidth,viewHeight,diameter*globeRange);
+    for (const [index,layer] of layers.entries()) {
+      const blend = blends[index];
+      if (!blend || index<opaque) continue;
       const fade = blend*blend*(3-2*blend);
       ctx.save();
       ctx.globalAlpha = fade;
