@@ -56,7 +56,12 @@ Deno.serve(async (req: Request) => {
     { headers: { Authorization: `Bearer ${stripeKey}` } },
   );
   if (res.status === 404) return reply(404, { error: 'not_found' }, origin);
-  if (!res.ok) return reply(502, { error: 'stripe' }, origin);
+  if (!res.ok) {
+    // 原因を調べられるよう、Stripe の状態コードとエラーの種類だけを返す(キーなどの値は含まない)
+    const detail = await res.json().catch(() => ({}));
+    console.error('stripe', res.status, detail?.error?.type, detail?.error?.code);
+    return reply(502, { error: 'stripe', status: res.status, code: detail?.error?.code ?? detail?.error?.type ?? null }, origin);
+  }
   const session = await res.json();
 
   const paid = session.status === 'complete' && session.payment_status === 'paid';
