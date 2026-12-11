@@ -189,5 +189,5 @@ window.tabiPlus = (() => {
     recheck();
   }
   init();
-  return {active, onChange: fn => listeners.push(fn), normalize};
+  return {active, salesOpen: () => PLUS_CONFIG.enabled, onChange: fn => listeners.push(fn), normalize};
 })();

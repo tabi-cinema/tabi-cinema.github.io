@@ -1522,6 +1522,8 @@ function refreshTemplate() {
   const plus = !!window.tabiPlus?.active();
   for (const option of $('template').options) if (option.value!=='standard') option.disabled = !plus;
   if (!plus) $('template').value = 'standard';
+  // 販売開始(PLUS_CONFIG.enabled)までは、Plus が有効な人(テスト用の購入コードを含む)にだけテンプレートの選択を出す
+  $('templateCard').hidden = !(plus || window.tabiPlus?.salesOpen?.());
   const template = plusTemplate();
   $('routeFields').hidden = template!=='route';
   $('secondsField').hidden = template==='recap';
