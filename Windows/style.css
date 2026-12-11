@@ -121,6 +121,7 @@ main:has(#home:not([hidden])){background:radial-gradient(130% 60% at 50% 105%,#6
 .home-sub button{min-height:50px;border:1px solid #ffffff33;background:#ffffff14;color:#fff;font-weight:600;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .home-sub button:active:not(:disabled){background:#ffffff26}
 .home-note{margin:6px 0 0;font-size:12.5px;letter-spacing:.12em;color:#cdbbe2}
+.home-version{margin:4px 0 0;font-size:10.5px;letter-spacing:.08em;color:#9d8db5;opacity:.7}
 
 /* 行き先 */
 .search{display:flex;gap:8px;align-items:center;padding:5px;border:1px solid var(--line);border-radius:15px;background:var(--surface);box-shadow:var(--shadow)}
