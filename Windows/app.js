@@ -1226,35 +1226,16 @@ $('quality').onchange = updateQualityNote;
 function framePainter(canvas,globe,settings) {
   const {width,height} = canvas;
   const ctx = canvas.getContext('2d',{alpha:false});
-  // 地球から旅先に降り立った瞬間の画を、最初の素材の頭で溶かして切り替える(急に画が変わらないように)
-  const fade = Math.min(.4,settings.seconds*.5);
-  let arrival;
+  // 地球から旅先に降り立った画から、最初の素材へはっきり切り替える(社長の指示で溶け込みはやめた)
   const draw = (time,source,framing) => {
     if (time<4) globe(ctx,width,height,time/4);
     else {
       ctx.fillStyle = '#121221';
       ctx.fillRect(0,0,width,height);
       crop(ctx,source,width,height,framing);
-      const blend = 1-(time-4)/fade;
-      if (blend>0) {
-        if (!arrival) {
-          arrival = document.createElement('canvas');
-          arrival.width = width;
-          arrival.height = height;
-          globe(arrival.getContext('2d',{alpha:false}),width,height,1);
-        }
-        ctx.save();
-        ctx.globalAlpha = blend*blend*(3-2*blend);
-        ctx.drawImage(arrival,0,0);
-        ctx.restore();
-      } else if (arrival) {
-        arrival.width = arrival.height = 0;
-        arrival = undefined;
-      }
     }
     titles(ctx,width,height,time,settings);
   };
-  draw.blendUntil = 4+fade;
   return draw;
 }
 function requireForeground() {
@@ -1305,7 +1286,7 @@ async function encodeMP4(canvas,draw,seconds,total) {
             throw new Error('動画フレームの取得が遅いため、互換モードに切り替えます。');
           }
         }
-        if (stepping || asset.isVideo || time<draw.blendUntil) draw(time,source,currentFraming(asset));
+        if (stepping || asset.isVideo) draw(time,source,currentFraming(asset));
       }
       const timestamp = Math.round(index*1000000/exportFPS);
       const next = Math.round((index+1)*1000000/exportFPS);
