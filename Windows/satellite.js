@@ -121,13 +121,12 @@ async function loadAerialTiles(place,inJapan,signal) {
   await Promise.all(Array.from({length:maxTileRequests},worker));
 
   const usable = [];
-  let coarser, colorGain;
+  let coarser;
   for (const layer of layers) {
     const hasCenter = layer.tiles.some(tile => tile.x === layer.centerX && tile.y === layer.centerY);
     // A missing tier should not cause a jump straight to an isolated close-up.
     if (!hasCenter || layer.tiles.length < 9) break;
-    const patch = composeAerialPatch(layer,coarser,colorGain);
-    if (coarser && coarser.provider !== layer.provider) colorGain = patch.gain;
+    const patch = composeAerialPatch(layer,coarser);
     if (coarser) coarser.canvas.width = coarser.canvas.height = 0;
     coarser = {...layer,canvas:patch.canvas};
     layer.tiles.length = 0;
@@ -139,51 +138,56 @@ async function loadAerialTiles(place,inJapan,signal) {
 
 // Lay the tiles of one tier on top of the previous (coarser) tier, so a
 // missing tile shows the same place at lower detail instead of a hole.
-// When the imagery provider changes, match the overall color of the new
-// photos to the previous tier so the hand-over does not change the tone.
-function composeAerialPatch(layer,coarser,inheritedGain) {
+// Every finer tier then takes its overall color from the coarser one and adds
+// only its own fine detail, so zooming in never changes the tone (the aerial
+// photos are much paler than the satellite images) and filled tiles leave no
+// visible frame.
+function blurred(source,size,steps) {
+  let canvas = source, width = size;
+  const stages = [];
+  while (width > steps) {
+    width = Math.max(steps,Math.round(width/4));
+    const next = document.createElement('canvas');
+    next.width = next.height = width;
+    const context = next.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(canvas,0,0,width,width);
+    stages.push(next);
+    canvas = next;
+  }
+  const out = document.createElement('canvas');
+  out.width = out.height = size;
+  const context = out.getContext('2d',{willReadFrequently:true});
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(canvas,0,0,size,size);
+  const data = context.getImageData(0,0,size,size).data;
+  for (const stage of stages) stage.width = stage.height = 0;
+  out.width = out.height = 0;
+  return data;
+}
+function composeAerialPatch(layer,coarser) {
   const size = patchTiles*tilePixels;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const context = canvas.getContext('2d',{willReadFrequently:true});
-  let base;
   if (coarser) {
     const scale = 2**(layer.zoom-coarser.zoom);
     context.imageSmoothingQuality = 'high';
     context.drawImage(coarser.canvas,(coarser.originX*scale-layer.originX)*tilePixels,
       (coarser.originY*scale-layer.originY)*tilePixels,size*scale,size*scale);
-    base = context.getImageData(0,0,size,size);
   }
+  let base;
+  if (coarser) base = blurred(canvas,size,patchTiles*6);
   for (const tile of layer.tiles) {
     context.drawImage(tile.image,(tile.x-layer.originX)*tilePixels,(tile.y-layer.originY)*tilePixels,tilePixels,tilePixels);
   }
-  let gain = inheritedGain;
-  if (base && coarser.provider !== layer.provider) {
-    // Compare only where this tier has its own photos.
-    const own = context.getImageData(0,0,size,size).data, old = base.data;
-    const totals = [0,0,0,0,0,0];
-    for (const tile of layer.tiles) {
-      const left = (tile.x-layer.originX)*tilePixels, top = (tile.y-layer.originY)*tilePixels;
-      for (let y=top;y<top+tilePixels;y+=4) for (let x=left;x<left+tilePixels;x+=4) {
-        const i = (y*size+x)*4;
-        for (let k=0;k<3;k++) { totals[k] += own[i+k]; totals[k+3] += old[i+k]; }
-      }
-    }
-    gain = [0,1,2].map(k => Math.min(1.35,Math.max(.75,(totals[k+3]+1)/(totals[k]+1))));
-  }
-  if (gain) {
+  if (base) {
+    const own = blurred(canvas,size,patchTiles*6);
     const image = context.getImageData(0,0,size,size), data = image.data;
-    // Pixels filled from the coarser tier already have the matched color.
-    const mask = new Uint8Array(patchTiles*patchTiles);
-    for (const tile of layer.tiles) mask[(tile.y-layer.originY)*patchTiles+tile.x-layer.originX] = 1;
-    for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
-      if (!mask[(y/tilePixels|0)*patchTiles+(x/tilePixels|0)]) continue;
-      const i = (y*size+x)*4;
-      data[i] *= gain[0]; data[i+1] *= gain[1]; data[i+2] *= gain[2];
-    }
+    for (let i=0;i<data.length;i+=4) for (let k=0;k<3;k++) data[i+k] += base[i+k]-own[i+k];
     context.putImageData(image,0,0);
   }
-  return {canvas,gain};
+  return {canvas};
 }
 
 let lastAerial;
