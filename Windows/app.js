@@ -964,6 +964,71 @@ function showOrder() {
     list.append(row);
   });
 }
+// 撮影日時を読む(トラベルリキャップの「DAY n 日付」に使う)。スマホで選んだ素材はファイルの更新日時が
+// 「選んだ時刻」になることがあるため、写真は Exif の撮影日時、動画は mvhd の作成日時を優先する。読めなければ 0。
+async function shotDate(file) {
+  try {
+    const bytes = async (start,length) => new DataView(await file.slice(start,start+length).arrayBuffer());
+    const head = await bytes(0,12);
+    if (head.byteLength>=4 && head.getUint16(0)===0xFFD8) return await jpegShotDate(await bytes(0,256*1024));
+    if (head.byteLength>=8 && String.fromCharCode(head.getUint8(4),head.getUint8(5),head.getUint8(6),head.getUint8(7))==='ftyp') return await movieShotDate(file,bytes);
+  } catch {}
+  return 0;
+}
+function jpegShotDate(view) {
+  let offset = 2;
+  while (offset+4<=view.byteLength && view.getUint8(offset)===0xFF) {
+    const marker = view.getUint8(offset+1), size = view.getUint16(offset+2);
+    if (marker===0xE1 && view.getUint32(offset+4)===0x45786966) return exifShotDate(new DataView(view.buffer,view.byteOffset+offset+10,Math.min(size-8,view.byteLength-offset-10)));
+    if (marker===0xDA) break;
+    offset += 2+size;
+  }
+  return 0;
+}
+function exifShotDate(tiff) {
+  const little = tiff.getUint16(0)===0x4949;
+  const u16 = o => tiff.getUint16(o,little), u32 = o => tiff.getUint32(o,little);
+  const entries = ifd => {
+    const list = new Map(), count = u16(ifd);
+    for (let i=0;i<count;i++) { const e = ifd+2+i*12; list.set(u16(e),e); }
+    return list;
+  };
+  const text = e => { let s=''; const o=u32(e+8); for (let i=0;i<19;i++) s+=String.fromCharCode(tiff.getUint8(o+i)); return s; };
+  const ifd0 = entries(u32(4));
+  let found = '';
+  if (ifd0.has(0x8769)) {
+    const exif = entries(u32(ifd0.get(0x8769)+8));
+    for (const tag of [0x9003,0x9004]) if (!found && exif.has(tag)) found = text(exif.get(tag));
+  }
+  if (!found && ifd0.has(0x0132)) found = text(ifd0.get(0x0132));
+  const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(found);
+  if (!m || m[1]==='0000') return 0;
+  return +new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]); // Exif の日時は撮影地の時刻(時差の情報なし)
+}
+async function movieShotDate(file,bytes) {
+  // 最上位の箱をたどって moov を探し、その中の mvhd の作成日時(1904年からの秒、UTC)を読む
+  let offset = 0;
+  while (offset+8<=file.size) {
+    const box = await bytes(offset,16);
+    let size = box.getUint32(0);
+    const type = String.fromCharCode(box.getUint8(4),box.getUint8(5),box.getUint8(6),box.getUint8(7));
+    if (size===1) size = Number(box.getBigUint64(8)); else if (size===0) size = file.size-offset;
+    if (size<8) break;
+    if (type==='moov') {
+      const moov = await bytes(offset,Math.min(size,8*1024*1024));
+      for (let i=8;i+20<=moov.byteLength;i++) {
+        if (moov.getUint32(i)!==0x6D766864) continue; // 'mvhd'
+        const version = moov.getUint8(i+4);
+        const seconds = version===1 ? Number(moov.getBigUint64(i+8)) : moov.getUint32(i+8);
+        const time = (seconds-2082844800)*1000;
+        return seconds>2082844800 && time<Date.now()+864e5 ? time : 0;
+      }
+      break;
+    }
+    offset += size;
+  }
+  return 0;
+}
 $('pick').onchange = async () => {
   const files = [...$('pick').files];
   const available = 20-assets.length;
@@ -978,8 +1043,9 @@ $('pick').onchange = async () => {
   assets.push(...batch);
   media();
   const failed = [];
-  for (const asset of batch) {
+  for (const [i,asset] of batch.entries()) {
     try {
+      asset.date = await shotDate(files[i]) || asset.date;
       await readAsset(asset);
     } catch {
       failed.push(asset.name);
