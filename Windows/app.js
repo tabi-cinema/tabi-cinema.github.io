@@ -804,8 +804,13 @@ function showVideoCuts() {
 
 function updateMediaCounts() {
   const pending = assets.filter(asset => !asset.ready).length;
-  $('count').textContent = assets.length+' / 20 選択中';
+  // 「次へ」が押せない理由と、上限に達したことを件数の横に出す
+  $('count').textContent = assets.length+' / 20 選択中'+(
+    assets.length && assets.length<5 ? '・あと'+(5-assets.length)+'件で次へ進めます' :
+    assets.length>=20 ? '・上限に達しました' : '');
   $('toSettings').disabled = assets.length < 5;
+  // 20件になったら「写真・動画を追加」を押せないようにする(選んでも追加されないため)
+  $('pick').disabled = selecting || assets.length >= 20;
   $('orderNext').disabled = pending > 0 || assets.length < 5;
   $('orderProgress').hidden = !pending;
   $('orderProgress').value = assets.length-pending;
