@@ -956,7 +956,9 @@ function showOrder() {
       button.disabled = !assets[index+offset];
       button.onclick = () => {
         moveAsset(asset,index+offset);
-        list.children[index+offset].querySelector('.order-buttons button:enabled')?.focus();
+        // 同じ向きの矢印に焦点を残す(続けて押すと同じ向きに動く)。端に着いたら反対の矢印へ
+        const moved = list.children[index+offset]?.querySelectorAll('.order-buttons button');
+        if (moved) (moved[offset<0?0:1].disabled ? moved[offset<0?1:0] : moved[offset<0?0:1]).focus();
       };
       buttons.append(button);
     }
