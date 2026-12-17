@@ -26,6 +26,8 @@ const samples = [
 let destination, assets = [], previewURL, movie, shareFile, rendering = false, selecting = false;
 let requestNumber = 0, placeRequest, drag, historyRequest = 0;
 let historyMovie, historyURL, nativeSave, opening;
+// 素材の画面で最後に外した素材。「元に戻す」で戻せるよう、次の操作までファイルを手放さない
+let removed;
 // 冒頭の場面(地球儀・ルート地図・リキャップのタイトル)の長さ。テンプレートごとに record() で決める
 let introSeconds = 4;
 let routeOrigin;
@@ -43,6 +45,7 @@ function armBackGuard() {
 }
 function show(stage) {
   if (stage !== 'home') armBackGuard();
+  if (stage !== 'files') commitRemoval();
   if (stage !== 'historyDetail' && historyURL) {
     const player = $('historyPlayer');
     player.pause();
@@ -840,15 +843,35 @@ function media() {
     button.append(badge);
     button.onclick = () => {
       if (selecting) return;
-      releaseAsset(asset);
+      commitRemoval();
       assets.splice(index,1);
+      removed = {asset,index};
+      $('undoText').textContent = '素材 '+(index+1)+'を外しました';
+      $('undoRemove').hidden = false;
       media();
+      $('undoButton').focus({preventScroll:true});
     };
     $('media').append(button);
   });
   updateMediaCounts();
   if (!$('order').hidden && !drag) showOrder();
 }
+// 外した素材を確定する(ファイルを手放し、「元に戻す」を消す)
+function commitRemoval() {
+  if (removed) releaseAsset(removed.asset);
+  removed = undefined;
+  $('undoRemove').hidden = true;
+}
+$('undoButton').onclick = () => {
+  if (!removed || selecting) return;
+  if (assets.length >= 20) { commitRemoval(); return; }
+  const {asset,index} = removed;
+  removed = undefined;
+  $('undoRemove').hidden = true;
+  assets.splice(Math.min(index,assets.length),0,asset);
+  media();
+  $('media').children[assets.indexOf(asset)]?.focus({preventScroll:true});
+};
 function moveAsset(asset,index) {
   const from = assets.indexOf(asset);
   if (from < 0 || index < 0 || index >= assets.length || from === index) return;
@@ -1044,6 +1067,7 @@ $('pick').onchange = async () => {
     isVideo:file.type.startsWith('video/') || /\.(mov|mp4|webm|m4v)$/i.test(file.name)
   }));
   if (!files.length) return;
+  commitRemoval();
   selecting = true;
   $('importNotice').textContent = $('orderNotice').textContent = '';
   $('pick').disabled = true;
