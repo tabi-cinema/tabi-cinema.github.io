@@ -26,6 +26,8 @@ const samples = [
 let destination, assets = [], previewURL, movie, shareFile, rendering = false, selecting = false;
 let requestNumber = 0, placeRequest, drag, historyRequest = 0;
 let historyMovie, historyURL, nativeSave, opening;
+// 素材の画面で最後に外した素材。「元に戻す」で戻せるよう、次の操作までファイルを手放さない
+let removed;
 // 冒頭の場面(地球儀・ルート地図・リキャップのタイトル)の長さ。テンプレートごとに record() で決める
 let introSeconds = 4;
 let routeOrigin;
@@ -43,6 +45,7 @@ function armBackGuard() {
 }
 function show(stage) {
   if (stage !== 'home') armBackGuard();
+  if (stage !== 'files') commitRemoval();
   if (stage !== 'historyDetail' && historyURL) {
     const player = $('historyPlayer');
     player.pause();
@@ -804,8 +807,13 @@ function showVideoCuts() {
 
 function updateMediaCounts() {
   const pending = assets.filter(asset => !asset.ready).length;
-  $('count').textContent = assets.length+' / 20 選択中';
+  // 「次へ」が押せない理由と、上限に達したことを件数の横に出す
+  $('count').textContent = assets.length+' / 20 選択中'+(
+    assets.length && assets.length<5 ? '・あと'+(5-assets.length)+'件で次へ進めます' :
+    assets.length>=20 ? '・上限に達しました' : '');
   $('toSettings').disabled = assets.length < 5;
+  // 20件になったら「写真・動画を追加」を押せないようにする(選んでも追加されないため)
+  $('pick').disabled = selecting || assets.length >= 20;
   $('orderNext').disabled = pending > 0 || assets.length < 5;
   $('orderProgress').hidden = !pending;
   $('orderProgress').value = assets.length-pending;
@@ -835,15 +843,35 @@ function media() {
     button.append(badge);
     button.onclick = () => {
       if (selecting) return;
-      releaseAsset(asset);
+      commitRemoval();
       assets.splice(index,1);
+      removed = {asset,index};
+      $('undoText').textContent = '素材 '+(index+1)+'を外しました';
+      $('undoRemove').hidden = false;
       media();
+      $('undoButton').focus({preventScroll:true});
     };
     $('media').append(button);
   });
   updateMediaCounts();
   if (!$('order').hidden && !drag) showOrder();
 }
+// 外した素材を確定する(ファイルを手放し、「元に戻す」を消す)
+function commitRemoval() {
+  if (removed) releaseAsset(removed.asset);
+  removed = undefined;
+  $('undoRemove').hidden = true;
+}
+$('undoButton').onclick = () => {
+  if (!removed || selecting) return;
+  if (assets.length >= 20) { commitRemoval(); return; }
+  const {asset,index} = removed;
+  removed = undefined;
+  $('undoRemove').hidden = true;
+  assets.splice(Math.min(index,assets.length),0,asset);
+  media();
+  $('media').children[assets.indexOf(asset)]?.focus({preventScroll:true});
+};
 function moveAsset(asset,index) {
   const from = assets.indexOf(asset);
   if (from < 0 || index < 0 || index >= assets.length || from === index) return;
@@ -951,7 +979,9 @@ function showOrder() {
       button.disabled = !assets[index+offset];
       button.onclick = () => {
         moveAsset(asset,index+offset);
-        list.children[index+offset].querySelector('.order-buttons button:enabled')?.focus();
+        // 同じ向きの矢印に焦点を残す(続けて押すと同じ向きに動く)。端に着いたら反対の矢印へ
+        const moved = list.children[index+offset]?.querySelectorAll('.order-buttons button');
+        if (moved) (moved[offset<0?0:1].disabled ? moved[offset<0?1:0] : moved[offset<0?0:1]).focus();
       };
       buttons.append(button);
     }
@@ -964,6 +994,71 @@ function showOrder() {
     list.append(row);
   });
 }
+// 撮影日時を読む(トラベルリキャップの「DAY n 日付」に使う)。スマホで選んだ素材はファイルの更新日時が
+// 「選んだ時刻」になることがあるため、写真は Exif の撮影日時、動画は mvhd の作成日時を優先する。読めなければ 0。
+async function shotDate(file) {
+  try {
+    const bytes = async (start,length) => new DataView(await file.slice(start,start+length).arrayBuffer());
+    const head = await bytes(0,12);
+    if (head.byteLength>=4 && head.getUint16(0)===0xFFD8) return await jpegShotDate(await bytes(0,256*1024));
+    if (head.byteLength>=8 && String.fromCharCode(head.getUint8(4),head.getUint8(5),head.getUint8(6),head.getUint8(7))==='ftyp') return await movieShotDate(file,bytes);
+  } catch {}
+  return 0;
+}
+function jpegShotDate(view) {
+  let offset = 2;
+  while (offset+4<=view.byteLength && view.getUint8(offset)===0xFF) {
+    const marker = view.getUint8(offset+1), size = view.getUint16(offset+2);
+    if (marker===0xE1 && view.getUint32(offset+4)===0x45786966) return exifShotDate(new DataView(view.buffer,view.byteOffset+offset+10,Math.min(size-8,view.byteLength-offset-10)));
+    if (marker===0xDA) break;
+    offset += 2+size;
+  }
+  return 0;
+}
+function exifShotDate(tiff) {
+  const little = tiff.getUint16(0)===0x4949;
+  const u16 = o => tiff.getUint16(o,little), u32 = o => tiff.getUint32(o,little);
+  const entries = ifd => {
+    const list = new Map(), count = u16(ifd);
+    for (let i=0;i<count;i++) { const e = ifd+2+i*12; list.set(u16(e),e); }
+    return list;
+  };
+  const text = e => { let s=''; const o=u32(e+8); for (let i=0;i<19;i++) s+=String.fromCharCode(tiff.getUint8(o+i)); return s; };
+  const ifd0 = entries(u32(4));
+  let found = '';
+  if (ifd0.has(0x8769)) {
+    const exif = entries(u32(ifd0.get(0x8769)+8));
+    for (const tag of [0x9003,0x9004]) if (!found && exif.has(tag)) found = text(exif.get(tag));
+  }
+  if (!found && ifd0.has(0x0132)) found = text(ifd0.get(0x0132));
+  const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(found);
+  if (!m || m[1]==='0000') return 0;
+  return +new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]); // Exif の日時は撮影地の時刻(時差の情報なし)
+}
+async function movieShotDate(file,bytes) {
+  // 最上位の箱をたどって moov を探し、その中の mvhd の作成日時(1904年からの秒、UTC)を読む
+  let offset = 0;
+  while (offset+8<=file.size) {
+    const box = await bytes(offset,16);
+    let size = box.getUint32(0);
+    const type = String.fromCharCode(box.getUint8(4),box.getUint8(5),box.getUint8(6),box.getUint8(7));
+    if (size===1) size = Number(box.getBigUint64(8)); else if (size===0) size = file.size-offset;
+    if (size<8) break;
+    if (type==='moov') {
+      const moov = await bytes(offset,Math.min(size,8*1024*1024));
+      for (let i=8;i+20<=moov.byteLength;i++) {
+        if (moov.getUint32(i)!==0x6D766864) continue; // 'mvhd'
+        const version = moov.getUint8(i+4);
+        const seconds = version===1 ? Number(moov.getBigUint64(i+8)) : moov.getUint32(i+8);
+        const time = (seconds-2082844800)*1000;
+        return seconds>2082844800 && time<Date.now()+864e5 ? time : 0;
+      }
+      break;
+    }
+    offset += size;
+  }
+  return 0;
+}
 $('pick').onchange = async () => {
   const files = [...$('pick').files];
   const available = 20-assets.length;
@@ -972,14 +1067,16 @@ $('pick').onchange = async () => {
     isVideo:file.type.startsWith('video/') || /\.(mov|mp4|webm|m4v)$/i.test(file.name)
   }));
   if (!files.length) return;
+  commitRemoval();
   selecting = true;
   $('importNotice').textContent = $('orderNotice').textContent = '';
   $('pick').disabled = true;
   assets.push(...batch);
   media();
   const failed = [];
-  for (const asset of batch) {
+  for (const [i,asset] of batch.entries()) {
     try {
+      asset.date = await shotDate(files[i]) || asset.date;
       await readAsset(asset);
     } catch {
       failed.push(asset.name);
