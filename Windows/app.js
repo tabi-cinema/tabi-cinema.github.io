@@ -808,7 +808,9 @@ function showVideoCuts() {
 function updateMediaCounts() {
   const pending = assets.filter(asset => !asset.ready).length;
   // 「次へ」が押せない理由と、上限に達したことを件数の横に出す
+  // 読み込み中は残りの件数を出す(動画は1件ずつ時間がかかるため、止まって見えないように)
   $('count').textContent = assets.length+' / 20 選択中'+(
+    pending ? '・読み込み中(残り'+pending+'件)' :
     assets.length && assets.length<5 ? '・あと'+(5-assets.length)+'件で次へ進めます' :
     assets.length>=20 ? '・上限に達しました' : '');
   $('toSettings').disabled = assets.length < 5;
@@ -831,6 +833,12 @@ function media() {
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-label',asset.name+'を選択から外す');
+    // 読み込みが終わっていない素材は、サムネイルの上に回る印を出す(読み込み中は外せない)
+    if (!asset.ready) {
+      button.classList.add('loading');
+      button.setAttribute('aria-label',asset.name+'を読み込み中');
+      button.setAttribute('aria-disabled','true');
+    }
     if (asset.thumbnail) {
       const image = new Image();
       image.src = asset.thumbnail;
@@ -839,7 +847,7 @@ function media() {
     }
     const badge = document.createElement('b');
     badge.textContent = (index+1)+(asset.isVideo?' ▶':'');
-    button.title = asset.name+'を選択から外す';
+    button.title = asset.ready ? asset.name+'を選択から外す' : asset.name+'を読み込み中';
     button.append(badge);
     button.onclick = () => {
       if (selecting) return;
