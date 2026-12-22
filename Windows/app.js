@@ -1644,18 +1644,27 @@ function refreshTemplate() {
   showVideoCuts();
 }
 $('template').addEventListener('change',refreshTemplate);
+// 出発地の検索。続けて検索したときは前の検索を止め、古い結果で上書きしない
+let originRequest, originNumber = 0;
 $('originSearch').onsubmit = async event => {
   event.preventDefault();
   const query = $('originQuery').value.trim();
   if (!query) return;
   const box = $('originResults');
-  box.textContent = '検索中…';
+  originRequest?.abort();
   const controller = new AbortController();
+  originRequest = controller;
+  const number = ++originNumber;
+  box.textContent = '検索中…';
   const timer = setTimeout(() => controller.abort(),7000);
-  let items = [];
-  try { items = await findPlaces(query,controller.signal); } catch {}
+  let items = [], failed = false;
+  try { items = await findPlaces(query,controller.signal); } catch { failed = true; }
   finally { clearTimeout(timer); }
-  const offline = samples.filter(item => item.name.includes(query) || item.region.includes(query));
+  if (number !== originNumber) return;
+  originRequest = undefined;
+  const lower = query.toLowerCase();
+  const offline = samples.filter(item => [item.name,item.region,...(titleNames[item.name] || [])]
+    .some(value => value && value.toLowerCase().includes(lower)));
   const matches = mergePlaces([...offline,...items]).filter(item => isJapanDestination(item));
   box.replaceChildren();
   for (const item of matches.slice(0,8)) {
@@ -1670,7 +1679,14 @@ $('originSearch').onsubmit = async event => {
     };
     box.append(button);
   }
-  if (!matches.length) box.textContent = '国内の候補が見つかりませんでした。別の言い方で検索してください。';
+  if (failed || !matches.length) {
+    const status = document.createElement('p');
+    status.className = 'muted';
+    status.textContent = failed
+      ? 'オンライン検索を利用できません。'+(matches.length ? '同梱の地名から選べます。' : '通信できる場所でもう一度お試しください。')
+      : '国内の候補が見つかりませんでした。別の言い方で検索してください。';
+    box.append(status);
+  }
 };
 $('copyCaption').onclick = () => copyCredit('imageryCaption','captionNotice');
 async function copyCredit(fieldId,statusId) {
