@@ -348,7 +348,7 @@ function showPlaces(number,query,items,offline = false) {
     results.append(status);
   }
   const manual = document.createElement('button');
-  manual.className = 'result';
+  manual.className = 'result result-manual';
   manual.textContent = '「'+query+'」の位置を地図で指定';
   manual.onclick = () => {
     results.querySelectorAll('.result').forEach(el => el.classList.toggle('chosen',el === manual));
