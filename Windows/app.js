@@ -850,7 +850,8 @@ function media() {
     button.title = asset.ready ? asset.name+'を選択から外す' : asset.name+'を読み込み中';
     button.append(badge);
     button.onclick = () => {
-      if (selecting) return;
+      // 読み込みが終わった素材は、ほかの素材を読み込み中でも外せる(読み込み中の素材だけは外せない)
+      if (!asset.ready) return;
       commitRemoval();
       assets.splice(index,1);
       removed = {asset,index};
@@ -871,7 +872,7 @@ function commitRemoval() {
   $('undoRemove').hidden = true;
 }
 $('undoButton').onclick = () => {
-  if (!removed || selecting) return;
+  if (!removed) return;
   if (assets.length >= 20) { commitRemoval(); return; }
   const {asset,index} = removed;
   removed = undefined;
@@ -1088,7 +1089,8 @@ $('pick').onchange = async () => {
       await readAsset(asset);
     } catch {
       failed.push(asset.name);
-      assets.splice(assets.indexOf(asset),1);
+      const at = assets.indexOf(asset);
+      if (at >= 0) assets.splice(at,1);
     }
     media();
   }
