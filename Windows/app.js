@@ -1804,6 +1804,14 @@ $('done').onclick = () => {
   $('headingFields').hidden = true;
   $('titleRight').value = '一度は訪れたい';
   $('titleLeft').value = '';
+  // テンプレートも標準に戻す(前回のルート地図・リキャップのまま次の動画が始まらないように)。
+  // 選んだ出発地は残す(同じ場所から出かけることが多いため)。検索欄と候補は消す
+  $('template').value = 'standard';
+  originRequest?.abort();
+  originRequest = undefined;
+  ++originNumber;
+  $('originQuery').value = '';
+  $('originResults').replaceChildren();
   media();
   show('home');
 };
