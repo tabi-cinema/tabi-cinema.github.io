@@ -348,7 +348,7 @@ function showPlaces(number,query,items,offline = false) {
     results.append(status);
   }
   const manual = document.createElement('button');
-  manual.className = 'result';
+  manual.className = 'result result-manual';
   manual.textContent = '「'+query+'」の位置を地図で指定';
   manual.onclick = () => {
     results.querySelectorAll('.result').forEach(el => el.classList.toggle('chosen',el === manual));
@@ -808,7 +808,9 @@ function showVideoCuts() {
 function updateMediaCounts() {
   const pending = assets.filter(asset => !asset.ready).length;
   // 「次へ」が押せない理由と、上限に達したことを件数の横に出す
+  // 読み込み中は残りの件数を出す(動画は1件ずつ時間がかかるため、止まって見えないように)
   $('count').textContent = assets.length+' / 20 選択中'+(
+    pending ? '・読み込み中(残り'+pending+'件)' :
     assets.length && assets.length<5 ? '・あと'+(5-assets.length)+'件で次へ進めます' :
     assets.length>=20 ? '・上限に達しました' : '');
   $('toSettings').disabled = assets.length < 5;
@@ -831,6 +833,12 @@ function media() {
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-label',asset.name+'を選択から外す');
+    // 読み込みが終わっていない素材は、サムネイルの上に回る印を出す(読み込み中は外せない)
+    if (!asset.ready) {
+      button.classList.add('loading');
+      button.setAttribute('aria-label',asset.name+'を読み込み中');
+      button.setAttribute('aria-disabled','true');
+    }
     if (asset.thumbnail) {
       const image = new Image();
       image.src = asset.thumbnail;
@@ -839,10 +847,11 @@ function media() {
     }
     const badge = document.createElement('b');
     badge.textContent = (index+1)+(asset.isVideo?' ▶':'');
-    button.title = asset.name+'を選択から外す';
+    button.title = asset.ready ? asset.name+'を選択から外す' : asset.name+'を読み込み中';
     button.append(badge);
     button.onclick = () => {
-      if (selecting) return;
+      // 読み込みが終わった素材は、ほかの素材を読み込み中でも外せる(読み込み中の素材だけは外せない)
+      if (!asset.ready) return;
       commitRemoval();
       assets.splice(index,1);
       removed = {asset,index};
@@ -863,7 +872,7 @@ function commitRemoval() {
   $('undoRemove').hidden = true;
 }
 $('undoButton').onclick = () => {
-  if (!removed || selecting) return;
+  if (!removed) return;
   if (assets.length >= 20) { commitRemoval(); return; }
   const {asset,index} = removed;
   removed = undefined;
@@ -1080,7 +1089,8 @@ $('pick').onchange = async () => {
       await readAsset(asset);
     } catch {
       failed.push(asset.name);
-      assets.splice(assets.indexOf(asset),1);
+      const at = assets.indexOf(asset);
+      if (at >= 0) assets.splice(at,1);
     }
     media();
   }
@@ -1636,18 +1646,27 @@ function refreshTemplate() {
   showVideoCuts();
 }
 $('template').addEventListener('change',refreshTemplate);
+// 出発地の検索。続けて検索したときは前の検索を止め、古い結果で上書きしない
+let originRequest, originNumber = 0;
 $('originSearch').onsubmit = async event => {
   event.preventDefault();
   const query = $('originQuery').value.trim();
   if (!query) return;
   const box = $('originResults');
-  box.textContent = '検索中…';
+  originRequest?.abort();
   const controller = new AbortController();
+  originRequest = controller;
+  const number = ++originNumber;
+  box.textContent = '検索中…';
   const timer = setTimeout(() => controller.abort(),7000);
-  let items = [];
-  try { items = await findPlaces(query,controller.signal); } catch {}
+  let items = [], failed = false;
+  try { items = await findPlaces(query,controller.signal); } catch { failed = true; }
   finally { clearTimeout(timer); }
-  const offline = samples.filter(item => item.name.includes(query) || item.region.includes(query));
+  if (number !== originNumber) return;
+  originRequest = undefined;
+  const lower = query.toLowerCase();
+  const offline = samples.filter(item => [item.name,item.region,...(titleNames[item.name] || [])]
+    .some(value => value && value.toLowerCase().includes(lower)));
   const matches = mergePlaces([...offline,...items]).filter(item => isJapanDestination(item));
   box.replaceChildren();
   for (const item of matches.slice(0,8)) {
@@ -1662,7 +1681,14 @@ $('originSearch').onsubmit = async event => {
     };
     box.append(button);
   }
-  if (!matches.length) box.textContent = '国内の候補が見つかりませんでした。別の言い方で検索してください。';
+  if (failed || !matches.length) {
+    const status = document.createElement('p');
+    status.className = 'muted';
+    status.textContent = failed
+      ? 'オンライン検索を利用できません。'+(matches.length ? '同梱の地名から選べます。' : '通信できる場所でもう一度お試しください。')
+      : '国内の候補が見つかりませんでした。別の言い方で検索してください。';
+    box.append(status);
+  }
 };
 $('copyCaption').onclick = () => copyCredit('imageryCaption','captionNotice');
 async function copyCredit(fieldId,statusId) {
@@ -1780,6 +1806,14 @@ $('done').onclick = () => {
   $('headingFields').hidden = true;
   $('titleRight').value = '一度は訪れたい';
   $('titleLeft').value = '';
+  // テンプレートも標準に戻す(前回のルート地図・リキャップのまま次の動画が始まらないように)。
+  // 選んだ出発地は残す(同じ場所から出かけることが多いため)。検索欄と候補は消す
+  $('template').value = 'standard';
+  originRequest?.abort();
+  originRequest = undefined;
+  ++originNumber;
+  $('originQuery').value = '';
+  $('originResults').replaceChildren();
   media();
   show('home');
 };
