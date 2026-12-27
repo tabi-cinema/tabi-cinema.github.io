@@ -48,6 +48,7 @@
 <div id="exportDecoder" aria-hidden="true"></div><dialog id="clipDialog" aria-labelledby="clipName">
 <h2 id="clipName"></h2><p class="muted" id="cropDimensions"></p>
 <div class="crop-stage"><canvas id="cropPreview" aria-label="切り抜きのプレビュー"></canvas></div>
+<p class="muted small crop-hint">プレビューを指でなぞると、映す位置を動かせます。</p>
 <video id="clipVideo" playsinline muted preload="auto"></video>
 <label>拡大 <input id="cropZoom" type="range" min="100" max="300" step="1" value="100"></label>
 <div class="edit-actions" id="cropArrows" aria-label="切り抜きの位置"><button type="button" data-dx="-1" aria-label="切り抜き枠を左へ">←</button><button type="button" data-dy="-1" aria-label="切り抜き枠を上へ">↑</button><button type="button" data-dy="1" aria-label="切り抜き枠を下へ">↓</button><button type="button" data-dx="1" aria-label="切り抜き枠を右へ">→</button><button type="button" id="cropReset">中央に戻す</button></div>

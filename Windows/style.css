@@ -284,8 +284,9 @@ dialog{color:inherit}
 #cropDimensions{margin:2px 0 12px;font-size:13px}
 #clipDialog label{font-size:14px}
 #clipVideo{position:absolute;left:0;top:0;width:1px;height:1px;opacity:.01;pointer-events:none;box-shadow:none}
+.crop-hint{margin:6px 0 0;text-align:center}
 .crop-stage{display:grid;justify-items:center;border-radius:14px;background:#1b1426;padding:10px}
-#cropPreview{display:block;max-width:100%;max-height:34dvh;border:2px solid #f2c94c;background:#161322;border-radius:4px}
+#cropPreview{display:block;touch-action:none;cursor:grab;max-width:100%;max-height:34dvh;border:2px solid #f2c94c;background:#161322;border-radius:4px}
 #cropArrows{justify-content:center}
 #clipTime h3{margin:16px 0 8px}
 .timeline-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}

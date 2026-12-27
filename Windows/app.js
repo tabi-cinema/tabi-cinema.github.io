@@ -725,6 +725,34 @@ clipStart.onpointermove = event => {
   clipStart.oninput();
 };
 clipStart.onlostpointercapture = () => { timelineDrag = undefined; };
+// プレビューを指でなぞって、映す位置を動かす(矢印より細かく、見ながら合わせられる)。画像は指と同じ向きに動く
+let cropDrag;
+const cropPreview = $('cropPreview');
+cropPreview.onpointerdown = event => {
+  if (!edit || cropDrag || !event.isPrimary || event.button!==0) return;
+  event.preventDefault();
+  cropPreview.setPointerCapture(event.pointerId);
+  cropDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,framing:{...edit.framing},state:edit};
+};
+cropPreview.onpointermove = event => {
+  if (!edit || cropDrag?.id!==event.pointerId || cropDrag.state!==edit) return;
+  const {asset} = edit;
+  const rect = cropPreview.getBoundingClientRect();
+  if (!rect.width || !rect.height || !asset.width || !asset.height) return;
+  const w = cropPreview.width, h = cropPreview.height;
+  const scale = Math.max(w/asset.width,h/asset.height)*edit.framing.zoom;
+  const rangeX = asset.width-w/scale, rangeY = asset.height-h/scale;
+  const dx = (event.clientX-cropDrag.x)*w/rect.width/scale;
+  const dy = (event.clientY-cropDrag.y)*h/rect.height/scale;
+  if (rangeX>0) edit.framing.x = clamp(cropDrag.framing.x-2*dx/rangeX,-1,1);
+  if (rangeY>0) edit.framing.y = clamp(cropDrag.framing.y-2*dy/rangeY,-1,1);
+  drawCropPreview();
+};
+cropPreview.onpointerup = cropPreview.onpointercancel = cropPreview.onlostpointercapture = event => {
+  if (cropDrag?.id!==event.pointerId) return;
+  cropDrag = undefined;
+  if (cropPreview.hasPointerCapture(event.pointerId)) cropPreview.releasePointerCapture(event.pointerId);
+};
 $('cropZoom').oninput = () => { if (edit) { edit.framing.zoom = +$('cropZoom').value/100; drawCropPreview(); } };
 $('cropArrows').onclick = event => {
   if (!edit) return;
@@ -779,7 +807,7 @@ $('autoClip').onclick = () => {
 };
 $('closeClip').onclick = () => clipDialog.close();
 clipDialog.onclose = () => {
-  edit = timelineDrag = undefined;
+  edit = timelineDrag = cropDrag = undefined;
   if (filmProbe) { releaseSource(filmProbe); filmProbe = undefined; }
   clipVideo.pause();
   clipVideo.removeAttribute('src');
