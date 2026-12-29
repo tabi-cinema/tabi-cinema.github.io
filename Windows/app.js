@@ -358,7 +358,10 @@ function showPlaces(number,query,items,offline = false) {
   if (offline || !matches.length) {
     const status = document.createElement('p');
     status.className = 'muted';
-    status.textContent = offline ? 'オンライン検索を利用できません。' : '日本語表記の候補が見つかりませんでした。';
+    // 通信できないときも、候補がないときも、次にできることを添える(出発地の検索と同じ考え方)
+    status.textContent = offline
+      ? 'オンライン検索を利用できません。'+(matches.length ? '同梱の地名から選べます。' : '通信できる場所でもう一度お試しいただくか、下の「地図で指定」から位置を決めてください。')
+      : '日本語表記の候補が見つかりませんでした。別の言い方で検索するか、下の「地図で指定」から位置を決めてください。';
     results.append(status);
   }
   const manual = document.createElement('button');
