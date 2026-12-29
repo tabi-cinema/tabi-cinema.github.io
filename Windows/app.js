@@ -314,12 +314,26 @@ $('mapScale').onchange = () => {
   }
   drawPin();
 };
-$('pin').onpointerdown = event => {
+// 地図をタップした位置にピンを置く。押したままなぞると、指(マウス)の位置にピンがついてくる
+let pinPointer;
+function placePin(event) {
   const r = $('pin').getBoundingClientRect();
+  if (!destination || !r.width || !r.height) return;
   const {west,north,span,height} = mapBox();
-  $('lon').value = (west+((event.clientX-r.left)/r.width)*span).toFixed(5);
-  $('lat').value = (north-((event.clientY-r.top)/r.height)*height).toFixed(5);
+  const x = clamp((event.clientX-r.left)/r.width,0,1), y = clamp((event.clientY-r.top)/r.height,0,1);
+  $('lon').value = (west+x*span).toFixed(5);
+  $('lat').value = (north-y*height).toFixed(5);
   drawPin();
+}
+$('pin').onpointerdown = event => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  pinPointer = event.pointerId;
+  try { $('pin').setPointerCapture(event.pointerId); } catch {}
+  placePin(event);
+};
+$('pin').onpointermove = event => { if (event.pointerId === pinPointer) placePin(event); };
+$('pin').onpointerup = $('pin').onpointercancel = $('pin').onlostpointercapture = event => {
+  if (event.pointerId === pinPointer) pinPointer = undefined;
 };
 function showPlaces(number,query,items,offline = false) {
   if (number !== requestNumber || query !== $('query').value.trim()) return;
