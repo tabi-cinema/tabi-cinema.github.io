@@ -1316,6 +1316,35 @@ for (const [column,id] of [['right','titleRight'],['left','titleLeft']]) {
 for (const button of document.querySelectorAll('.heading-target')) {
   button.onclick = () => selectHeading(button.dataset.column);
 }
+// 見出しのプレビューを指(マウス)でなぞると、列が指と同じ向きに動く。
+// 列の枠から始めればその列を、枠の外から始めれば左右で近いほうの列を動かす。
+let headingDrag;
+const headingPreview = $('headingPreview');
+headingPreview.onpointerdown = event => {
+  if (headingDrag || !event.isPrimary || event.button!==0) return;
+  const rect = $('globeTitlePreview').getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  event.preventDefault();
+  const target = event.target.closest('.heading-target');
+  const column = target ? target.dataset.column :
+    Math.abs(event.clientX-rect.left-headingLayout.right.x*rect.width) <= Math.abs(event.clientX-rect.left-headingLayout.left.x*rect.width) ? 'right' : 'left';
+  headingPreview.setPointerCapture(event.pointerId);
+  headingDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,rect,column,start:{...headingLayout[column]}};
+  if (column!==selectedColumn) selectHeading(column);
+};
+headingPreview.onpointermove = event => {
+  if (headingDrag?.id!==event.pointerId) return;
+  const {rect,column,start} = headingDrag;
+  const layout = headingLayout[column];
+  layout.x = clamp(start.x+(event.clientX-headingDrag.x)/rect.width,.05,.95);
+  layout.y = clamp(start.y+(event.clientY-headingDrag.y)/rect.height,.05,.85);
+  refreshHeadings();
+};
+headingPreview.onpointerup = headingPreview.onpointercancel = headingPreview.onlostpointercapture = event => {
+  if (headingDrag?.id!==event.pointerId) return;
+  headingDrag = undefined;
+  if (headingPreview.hasPointerCapture(event.pointerId)) headingPreview.releasePointerCapture(event.pointerId);
+};
 $('headingArrows').onclick = event => {
   const button = event.target.closest('button');
   if (!button) return;
