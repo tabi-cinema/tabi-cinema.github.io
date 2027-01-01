@@ -314,12 +314,26 @@ $('mapScale').onchange = () => {
   }
   drawPin();
 };
-$('pin').onpointerdown = event => {
+// 地図をタップした位置にピンを置く。押したままなぞると、指(マウス)の位置にピンがついてくる
+let pinPointer;
+function placePin(event) {
   const r = $('pin').getBoundingClientRect();
+  if (!destination || !r.width || !r.height) return;
   const {west,north,span,height} = mapBox();
-  $('lon').value = (west+((event.clientX-r.left)/r.width)*span).toFixed(5);
-  $('lat').value = (north-((event.clientY-r.top)/r.height)*height).toFixed(5);
+  const x = clamp((event.clientX-r.left)/r.width,0,1), y = clamp((event.clientY-r.top)/r.height,0,1);
+  $('lon').value = (west+x*span).toFixed(5);
+  $('lat').value = (north-y*height).toFixed(5);
   drawPin();
+}
+$('pin').onpointerdown = event => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  pinPointer = event.pointerId;
+  try { $('pin').setPointerCapture(event.pointerId); } catch {}
+  placePin(event);
+};
+$('pin').onpointermove = event => { if (event.pointerId === pinPointer) placePin(event); };
+$('pin').onpointerup = $('pin').onpointercancel = $('pin').onlostpointercapture = event => {
+  if (event.pointerId === pinPointer) pinPointer = undefined;
 };
 function showPlaces(number,query,items,offline = false) {
   if (number !== requestNumber || query !== $('query').value.trim()) return;
@@ -344,7 +358,10 @@ function showPlaces(number,query,items,offline = false) {
   if (offline || !matches.length) {
     const status = document.createElement('p');
     status.className = 'muted';
-    status.textContent = offline ? 'オンライン検索を利用できません。' : '日本語表記の候補が見つかりませんでした。';
+    // 通信できないときも、候補がないときも、次にできることを添える(出発地の検索と同じ考え方)
+    status.textContent = offline
+      ? 'オンライン検索を利用できません。'+(matches.length ? '同梱の地名から選べます。' : '通信できる場所でもう一度お試しいただくか、下の「地図で指定」から位置を決めてください。')
+      : '日本語表記の候補が見つかりませんでした。別の言い方で検索するか、下の「地図で指定」から位置を決めてください。';
     results.append(status);
   }
   const manual = document.createElement('button');
@@ -725,6 +742,34 @@ clipStart.onpointermove = event => {
   clipStart.oninput();
 };
 clipStart.onlostpointercapture = () => { timelineDrag = undefined; };
+// プレビューを指でなぞって、映す位置を動かす(矢印より細かく、見ながら合わせられる)。画像は指と同じ向きに動く
+let cropDrag;
+const cropPreview = $('cropPreview');
+cropPreview.onpointerdown = event => {
+  if (!edit || cropDrag || !event.isPrimary || event.button!==0) return;
+  event.preventDefault();
+  cropPreview.setPointerCapture(event.pointerId);
+  cropDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,framing:{...edit.framing},state:edit};
+};
+cropPreview.onpointermove = event => {
+  if (!edit || cropDrag?.id!==event.pointerId || cropDrag.state!==edit) return;
+  const {asset} = edit;
+  const rect = cropPreview.getBoundingClientRect();
+  if (!rect.width || !rect.height || !asset.width || !asset.height) return;
+  const w = cropPreview.width, h = cropPreview.height;
+  const scale = Math.max(w/asset.width,h/asset.height)*edit.framing.zoom;
+  const rangeX = asset.width-w/scale, rangeY = asset.height-h/scale;
+  const dx = (event.clientX-cropDrag.x)*w/rect.width/scale;
+  const dy = (event.clientY-cropDrag.y)*h/rect.height/scale;
+  if (rangeX>0) edit.framing.x = clamp(cropDrag.framing.x-2*dx/rangeX,-1,1);
+  if (rangeY>0) edit.framing.y = clamp(cropDrag.framing.y-2*dy/rangeY,-1,1);
+  drawCropPreview();
+};
+cropPreview.onpointerup = cropPreview.onpointercancel = cropPreview.onlostpointercapture = event => {
+  if (cropDrag?.id!==event.pointerId) return;
+  cropDrag = undefined;
+  if (cropPreview.hasPointerCapture(event.pointerId)) cropPreview.releasePointerCapture(event.pointerId);
+};
 $('cropZoom').oninput = () => { if (edit) { edit.framing.zoom = +$('cropZoom').value/100; drawCropPreview(); } };
 $('cropArrows').onclick = event => {
   if (!edit) return;
@@ -779,7 +824,7 @@ $('autoClip').onclick = () => {
 };
 $('closeClip').onclick = () => clipDialog.close();
 clipDialog.onclose = () => {
-  edit = timelineDrag = undefined;
+  edit = timelineDrag = cropDrag = undefined;
   if (filmProbe) { releaseSource(filmProbe); filmProbe = undefined; }
   clipVideo.pause();
   clipVideo.removeAttribute('src');
@@ -1271,6 +1316,35 @@ for (const [column,id] of [['right','titleRight'],['left','titleLeft']]) {
 for (const button of document.querySelectorAll('.heading-target')) {
   button.onclick = () => selectHeading(button.dataset.column);
 }
+// 見出しのプレビューを指(マウス)でなぞると、列が指と同じ向きに動く。
+// 列の枠から始めればその列を、枠の外から始めれば左右で近いほうの列を動かす。
+let headingDrag;
+const headingPreview = $('headingPreview');
+headingPreview.onpointerdown = event => {
+  if (headingDrag || !event.isPrimary || event.button!==0) return;
+  const rect = $('globeTitlePreview').getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  event.preventDefault();
+  const target = event.target.closest('.heading-target');
+  const column = target ? target.dataset.column :
+    Math.abs(event.clientX-rect.left-headingLayout.right.x*rect.width) <= Math.abs(event.clientX-rect.left-headingLayout.left.x*rect.width) ? 'right' : 'left';
+  headingPreview.setPointerCapture(event.pointerId);
+  headingDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,rect,column,start:{...headingLayout[column]}};
+  if (column!==selectedColumn) selectHeading(column);
+};
+headingPreview.onpointermove = event => {
+  if (headingDrag?.id!==event.pointerId) return;
+  const {rect,column,start} = headingDrag;
+  const layout = headingLayout[column];
+  layout.x = clamp(start.x+(event.clientX-headingDrag.x)/rect.width,.05,.95);
+  layout.y = clamp(start.y+(event.clientY-headingDrag.y)/rect.height,.05,.85);
+  refreshHeadings();
+};
+headingPreview.onpointerup = headingPreview.onpointercancel = headingPreview.onlostpointercapture = event => {
+  if (headingDrag?.id!==event.pointerId) return;
+  headingDrag = undefined;
+  if (headingPreview.hasPointerCapture(event.pointerId)) headingPreview.releasePointerCapture(event.pointerId);
+};
 $('headingArrows').onclick = event => {
   const button = event.target.closest('button');
   if (!button) return;
